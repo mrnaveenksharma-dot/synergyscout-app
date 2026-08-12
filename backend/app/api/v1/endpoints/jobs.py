@@ -1,0 +1,311 @@
+"""Job description endpoints: create, list, status, and candidate listing."""
+
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.api.deps import get_db
+from app.models import CandidateProfile, JobCandidate, JobDescription
+from app.models.job_candidate import (
+    OUTREACH_CHANNELS,
+    OUTREACH_STATUSES,
+    PIPELINE_STAGES,
+)
+from app.schemas.candidate import JobCandidateRead
+from app.schemas.job import (
+    JobCandidateStagePatch,
+    JobCreate,
+    JobDetail,
+    JobFunnel,
+    JobList,
+    JobRead,
+)
+from app.utils.llm import chat_json
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/jobs", tags=["jobs"])
+
+
+@router.post("", response_model=JobRead, status_code=201)
+async def create_job(payload: JobCreate, db: AsyncSession = Depends(get_db)) -> JobDescription:
+    """Create a JD record. Pipeline is triggered separately via /run."""
+    job = JobDescription(
+        title=payload.title,
+        raw_text=payload.raw_text,
+        location_constraints=payload.location_constraints,
+        status="DRAFT",
+    )
+    db.add(job)
+    await db.commit()
+    await db.refresh(job)
+    return job
+
+
+@router.get("", response_model=JobList)
+async def list_jobs(
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    total = await db.scalar(select(func.count()).select_from(JobDescription))
+    result = await db.execute(
+        select(JobDescription).order_by(JobDescription.created_at.desc()).limit(limit).offset(offset)
+    )
+    items = result.scalars().all()
+    return {"items": items, "total": total or 0}
+
+
+@router.get("/{job_id}", response_model=JobDetail)
+async def get_job(job_id: str, db: AsyncSession = Depends(get_db)) -> JobDescription:
+    job = await db.get(JobDescription, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
+
+
+@router.delete("/{job_id}")
+async def delete_job(job_id: str, db: AsyncSession = Depends(get_db)) -> dict:
+    """Delete a job, its candidate links, and any candidates orphaned by it."""
+    job = await db.get(JobDescription, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    link_result = await db.execute(
+        select(JobCandidate.candidate_id).where(JobCandidate.job_id == job_id)
+    )
+    linked_candidate_ids = set(link_result.scalars().all())
+
+    await db.execute(JobCandidate.__table__.delete().where(JobCandidate.job_id == job_id))
+    await db.delete(job)
+    await db.flush()
+
+    if linked_candidate_ids:
+        still_linked = set(
+            (
+                await db.execute(
+                    select(JobCandidate.candidate_id).where(
+                        JobCandidate.candidate_id.in_(linked_candidate_ids)
+                    )
+                )
+            ).scalars().all()
+        )
+        orphaned_ids = linked_candidate_ids - still_linked
+        if orphaned_ids:
+            await db.execute(
+                CandidateProfile.__table__.delete().where(
+                    CandidateProfile.id.in_(orphaned_ids)
+                )
+            )
+
+    await db.commit()
+    return {"deleted": job_id, "candidates_removed": len(linked_candidate_ids)}
+
+
+def _candidate_link_dict(profile: CandidateProfile, link: JobCandidate) -> dict:
+    has_email = False
+    has_verified_email = False
+    has_phone = False
+    for contact in profile.contacts:
+        if contact.email:
+            has_email = True
+            if contact.is_verified:
+                has_verified_email = True
+        if contact.phone:
+            has_phone = True
+    return {
+        "id": profile.id,
+        "full_name": profile.full_name,
+        "headline": profile.headline,
+        "current_company": profile.current_company,
+        "location": profile.location,
+        "linkedin_url": profile.linkedin_url,
+        "github_url": profile.github_url,
+        "portfolio_url": profile.portfolio_url,
+        "ai_summary": profile.ai_summary,
+        "fit_score": link.fit_score if link.fit_score is not None else profile.fit_score,
+        "fit_rationale": profile.fit_rationale,
+        "raw_data": profile.raw_data,
+        "created_at": profile.created_at,
+        "stage": link.stage,
+        "outreach_status": link.outreach_status,
+        "outreach_channel": link.outreach_channel,
+        "outreach_message": link.outreach_message,
+        "shortlist_note": link.shortlist_note,
+        "has_email": has_email,
+        "has_verified_email": has_verified_email,
+        "has_phone": has_phone,
+    }
+
+
+@router.get("/{job_id}/candidates", response_model=list[JobCandidateRead])
+async def get_job_candidates(job_id: str, db: AsyncSession = Depends(get_db)) -> list[dict]:
+    job = await db.get(JobDescription, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    result = await db.execute(
+        select(CandidateProfile, JobCandidate)
+        .join(JobCandidate, JobCandidate.candidate_id == CandidateProfile.id)
+        .where(JobCandidate.job_id == job_id)
+        .options(selectinload(CandidateProfile.contacts))
+    )
+    rows = result.all()
+    items = [_candidate_link_dict(profile, link) for profile, link in rows]
+    items.sort(
+        key=lambda c: (
+            c["fit_score"] is not None and 0 or 1,
+            -c["fit_score"] if c["fit_score"] is not None else 0,
+        )
+    )
+    return items
+
+
+@router.patch("/{job_id}/candidates/{candidate_id}", response_model=JobCandidateRead)
+async def patch_job_candidate(
+    job_id: str,
+    candidate_id: str,
+    payload: JobCandidateStagePatch,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Update a candidate's pipeline stage / outreach state within a job."""
+    link = (
+        await db.execute(
+            select(JobCandidate)
+            .options(selectinload(JobCandidate.candidate).selectinload(CandidateProfile.contacts))
+            .where(JobCandidate.job_id == job_id, JobCandidate.candidate_id == candidate_id)
+        )
+    ).scalars().first()
+    if link is None:
+        raise HTTPException(status_code=404, detail="Candidate not linked to this job")
+
+    if payload.stage is not None:
+        if payload.stage not in PIPELINE_STAGES:
+            raise HTTPException(status_code=400, detail=f"Invalid stage: {payload.stage}")
+        link.stage = payload.stage
+    if payload.outreach_status is not None:
+        if payload.outreach_status not in OUTREACH_STATUSES:
+            raise HTTPException(status_code=400, detail=f"Invalid outreach status: {payload.outreach_status}")
+        link.outreach_status = payload.outreach_status
+        if payload.outreach_status == "NOT_CONTACTED":
+            link.outreach_channel = None
+    if payload.outreach_channel is not None:
+        if payload.outreach_channel not in OUTREACH_CHANNELS:
+            raise HTTPException(status_code=400, detail=f"Invalid channel: {payload.outreach_channel}")
+        link.outreach_channel = payload.outreach_channel
+    if payload.outreach_message is not None:
+        link.outreach_message = payload.outreach_message
+    if payload.shortlist_note is not None:
+        link.shortlist_note = payload.shortlist_note
+
+    await db.commit()
+    await db.refresh(link)
+    await db.refresh(link.candidate)
+    return _candidate_link_dict(link.candidate, link)
+
+
+@router.get("/{job_id}/funnel", response_model=JobFunnel)
+async def get_job_funnel(job_id: str, db: AsyncSession = Depends(get_db)) -> dict:
+    """Per-stage counts for a job's pipeline (drives the stage-gate UI)."""
+    job = await db.get(JobDescription, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    row = (
+        await db.execute(
+            select(
+                JobCandidate.stage,
+                func.count(),
+            )
+            .where(JobCandidate.job_id == job_id)
+            .group_by(JobCandidate.stage)
+        )
+    ).all()
+    stages = {stage: 0 for stage in PIPELINE_STAGES}
+    for stage, count in row:
+        if stage in stages:
+            stages[stage] = count
+    row_out = (
+        await db.execute(
+            select(
+                JobCandidate.outreach_status,
+                func.count(),
+            )
+            .where(JobCandidate.job_id == job_id)
+            .group_by(JobCandidate.outreach_status)
+        )
+    ).all()
+    outreach = {status: 0 for status in OUTREACH_STATUSES}
+    for status, count in row_out:
+        if status in outreach:
+            outreach[status] = count
+    return {
+        "job_id": job_id,
+        "job_title": job.title,
+        "total": sum(stages.values()),
+        "stages": stages,
+        "outreach": outreach,
+    }
+
+
+@router.post("/{job_id}/candidates/{candidate_id}/outreach-draft")
+async def draft_outreach(
+    job_id: str,
+    candidate_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Draft a personalized LinkedIn opening message for a candidate.
+
+    Uses the configured LLM. Degrades to a deterministic template when no
+    LLM endpoint is configured or the call fails.
+    """
+    link = (
+        await db.execute(
+            select(JobCandidate)
+            .options(selectinload(JobCandidate.candidate))
+            .where(JobCandidate.job_id == job_id, JobCandidate.candidate_id == candidate_id)
+        )
+    ).scalars().first()
+    if link is None:
+        raise HTTPException(status_code=404, detail="Candidate not linked to this job")
+    profile = link.candidate
+    job = await db.get(JobDescription, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    draft = await _llm_outreach_draft(job, profile)
+    return {"candidate_id": candidate_id, "message": draft}
+
+
+def _fallback_outreach(job: JobDescription, profile: CandidateProfile) -> str:
+    company = f" at {profile.current_company}" if profile.current_company else ""
+    return (
+        f"Hi {profile.full_name.split()[0]}, I came across your profile{company} while "
+        f"looking for {job.title} candidates. Your background in "
+        f"{profile.headline or 'software engineering'} looks like a strong fit. "
+        f"Would you be open to a quick chat about the role? Happy to share more details."
+    )
+
+
+async def _llm_outreach_draft(job: JobDescription, profile: CandidateProfile) -> str:
+    """Ask the LLM for a short, personal LinkedIn cold message. Template fallback."""
+    system = (
+        "You write concise, warm LinkedIn cold outreach messages for recruiters. "
+        "Never mention being a bot or an AI. 2-4 short sentences, one clear ask "
+        "(a quick chat). No hashtags, no emoji, no placeholders. Return JSON "
+        'with a single "message" field.'
+    )
+    user = (
+        f"Job: {job.title}\n"
+        f"Location: {job.location_constraints or 'flexible'}\n"
+        f"Required skills: {', '.join(job.parsed_skills or []) or 'not specified'}\n\n"
+        f"Candidate name: {profile.full_name}\n"
+        f"Current role: {profile.headline or 'n/a'}\n"
+        f"Current company: {profile.current_company or 'n/a'}\n"
+        f"Reason they might fit: {profile.fit_rationale or 'strong overall background'}\n\n"
+        f"Write the outreach message."
+    )
+    result = await chat_json(system, user)
+    if result and isinstance(result, dict) and result.get("message"):
+        return str(result["message"]).strip()
+    return _fallback_outreach(job, profile)

@@ -1,0 +1,165 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: 0 0% 98%; /* #FAFBFC */
+  --foreground: 222 47% 11%;
+}
+
+.dark {
+  --background: 217 33% 8%; /* #0F172A */
+  --foreground: 210 20% 98%;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background-color: #fafbfc;
+  color: #0f172a;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.dark body {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+
+/* Tabular numbers for data-dense tables */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle focus rings */
+*:focus-visible {
+  outline: 2px solid rgb(91 122 157 / 0.55);
+  outline-offset: 1px;
+}
+
+/* Custom scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(148 163 184 / 0.4) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: rgb(148 163 184 / 0.4);
+  border-radius: 8px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(148 163 184 / 0.6);
+}
+
+/* cmdk command palette styling */
+[cmdk-root] {
+  @apply max-w-lg mx-auto overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900;
+}
+
+[cmdk-input-wrapper] {
+  @apply flex items-center gap-2 border-b border-slate-200 px-4 dark:border-slate-700;
+}
+
+[cmdk-input] {
+  @apply h-12 w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 outline-none dark:text-slate-100;
+}
+
+[cmdk-list] {
+  @apply max-h-80 overflow-y-auto p-2;
+}
+
+[cmdk-item] {
+  @apply flex cursor-pointer select-none items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-800 dark:text-slate-200;
+}
+
+[cmdk-item][data-selected="true"] {
+  @apply bg-slate-100 dark:bg-slate-800;
+}
+
+[cmdk-empty] {
+  @apply px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400;
+}
+
+[cmdk-group-heading] {
+  @apply px-3 pb-1 pt-3 text-xs font-medium uppercase tracking-wider text-slate-400 dark:text-slate-500;
+}
+
+[cmdk-separator] {
+  @apply mx-2 my-1 h-px bg-slate-200 dark:bg-slate-700;
+}
+
+[cmdk-footer] {
+  @apply flex items-center gap-4 border-t border-slate-200 px-4 py-2 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400;
+}
+
+/* Keyframe for terminal cursor blink */
+@keyframes blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.terminal-cursor {
+  animation: blink 1s step-end infinite;
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(32px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-drawer-in {
+  animation: drawer-in 0.2s ease-out;
+}
+
+.animate-fade-in {
+  animation: fade-in 0.15s ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    transform: translateY(-8px) scale(0.98);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-toast-in {
+  animation: toast-in 0.18s ease-out;
+}
