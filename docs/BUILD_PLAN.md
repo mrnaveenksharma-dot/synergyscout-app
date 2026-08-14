@@ -13,6 +13,41 @@ documentation. Where a claim came from executing the code, it says so.
 
 ---
 
+## Progress
+
+Updated as work lands. Each line names the commit so the code is findable.
+
+- [x] **0.8 — test foundation + CI** (`1797d42`). Real PostgreSQL fixtures with
+  per-test rollback, a leak canary proving isolation, `ruff check` clean (43
+  findings → 0), and the repo's first GitHub Actions workflow: backend lint +
+  tests against `pgvector/pgvector:pg16`, frontend `tsc --noEmit`.
+- [x] **0.5 — pgvector extension in the migration.** `0001` now creates `vector`
+  and `pg_trgm` before any table. Also fixed `alembic/env.py`, which ignored the
+  caller's URL and always used `settings.database_url` — a migration aimed at
+  another database silently hit the development one. Two tests run the real
+  migration chain against an empty scratch database; verified they fail when the
+  `CREATE EXTENSION` lines are removed.
+- [ ] 0.1 — authentication on all API routes
+- [ ] 0.2 — SSRF in key_tester
+- [ ] 0.3 — SQL interpolation in `_pdl_search`
+- [ ] 0.4 + B5 — candidate dedupe and URL canonicalisation
+- [ ] 0.6 — transaction correctness in the pipeline
+- [ ] 0.7 + B3 — waterfall dead code, fabricated confidence, empty-fetch rows
+- [ ] E1 + E5 — 32-word query budget, generic-title crash
+- [ ] E3 + E6 + E7 — query dedupe, unlisted cities, country markers
+- [ ] A1 + B1 + B2 + B4 — snippet pre-scoring and a per-run budget
+- [ ] A2–A5 — run every query, stop double-billing Exa, batch GitHub
+- [ ] 1.1 / 1.2 + C — parallelism, shared clients, batching
+- [ ] D — fit-scoring accuracy and tagged embeddings
+- [ ] 2.1 + 2.4 — HNSW index and filter-before-limit
+- [ ] 4.1 — search the internal pool before spending API calls
+- [ ] 4.10a — seen-URL ledger, run records, stale-run reaper
+- [ ] 3.1 + 3.2 — channel reality and real sending
+- [ ] 3.3 + 3.4 — reply capture and the follow-up sequence
+- [ ] 6.1 + 6.2 — Today dashboard and Outreach nav
+
+---
+
 ## Explicitly out of scope
 
 Parked at the user's request. Do not raise, do not implement, do not add to

@@ -1,4 +1,5 @@
 import asyncio
+import os
 from logging.config import fileConfig
 
 from sqlalchemy import pool
@@ -10,7 +11,13 @@ from app.core.config import get_settings
 from app.models import Base
 
 config = context.config
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+
+# Precedence: a URL handed in programmatically (config.attributes, used by the
+# migration tests), then ALEMBIC_DATABASE_URL, then application settings. Without
+# this, every caller was silently redirected to settings.database_url — so a
+# migration aimed at a scratch database ran against the development one instead.
+_override = config.attributes.get("sqlalchemy.url") or os.environ.get("ALEMBIC_DATABASE_URL")
+config.set_main_option("sqlalchemy.url", _override or get_settings().database_url)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

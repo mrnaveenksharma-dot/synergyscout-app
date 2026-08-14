@@ -19,6 +19,12 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # These have to exist before any table below is created: candidate_profiles
+    # declares a pgvector column, and pg_trgm backs fuzzy name search. Without
+    # them this migration fails outright on a clean database volume.
+    op.execute("CREATE EXTENSION IF NOT EXISTS vector")
+    op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+
     op.create_table(
         "job_descriptions",
         sa.Column("id", sa.String(), nullable=False),

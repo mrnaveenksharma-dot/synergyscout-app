@@ -131,3 +131,46 @@ async def create_test_database(sqlalchemy_dsn: str) -> None:
         await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
     finally:
         await conn.close()
+
+
+def sibling_dsn(sqlalchemy_dsn: str, suffix: str) -> str:
+    """Return the same server with ``<database>_<suffix>`` as the database.
+
+    Used to get a scratch database that is separate from the one the rest of the
+    suite shares, so a test can create and drop it without disturbing anything.
+    """
+    plain = _to_plain_dsn(sqlalchemy_dsn)
+    return _to_sqlalchemy_dsn(_with_database(plain, f"{_database_name(plain)}_{suffix}"))
+
+
+async def recreate_bare_database(sqlalchemy_dsn: str) -> None:
+    """Drop and recreate the database with *no* extensions and no schema.
+
+    This is the state a fresh production volume is in, which is exactly what the
+    first migration has to be able to cope with.
+    """
+    import asyncpg
+
+    plain = _to_plain_dsn(sqlalchemy_dsn)
+    name = _database_name(plain)
+    admin = await asyncpg.connect(_with_database(plain, "postgres"))
+    try:
+        # Names here are derived from a DSN we built ourselves, never test input.
+        await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        await admin.execute(f'CREATE DATABASE "{name}"')
+    finally:
+        await admin.close()
+
+
+async def drop_database(sqlalchemy_dsn: str) -> None:
+    """Drop the database if it exists. Only ever called on scratch databases."""
+    import asyncpg
+
+    plain = _to_plain_dsn(sqlalchemy_dsn)
+    name = _database_name(plain)
+    admin = await asyncpg.connect(_with_database(plain, "postgres"))
+    try:
+        await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+    finally:
+        await admin.close()
+
