@@ -2,7 +2,7 @@
 
 import logging
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,6 +57,36 @@ def _mask(secret: str) -> str:
     return f"{secret[:4]}••••{secret[-4:]}"
 
 
+#: Provider credentials. Reported as set/unset with a masked preview, never raw.
+SECRET_FIELDS = frozenset(
+    {
+        "exa_api_key",
+        "serper_api_key",
+        "hunter_api_key",
+        "github_token",
+        "openai_api_key",
+        "apollo_api_key",
+        "pdl_api_key",
+        "coresignal_api_key",
+        "quickemailverify_api_key",
+        "myemailverifier_api_key",
+        "zerobounce_api_key",
+        "billionverify_api_key",
+        "brightdata_api_key",
+    }
+)
+
+#: Non-secret runtime values the UI may read back in full.
+PLAIN_FIELDS = frozenset({"openai_base_url", "openai_chat_model"})
+
+#: The only keys this endpoint may write. `persist_override` can write any
+#: Settings field, so without an allowlist this endpoint could reach
+#: `auth_password_hash` and lock the account out of its own API — or clear it and
+#: force the app back to the unclaimed state. Authentication changes belong to
+#: `/auth/change-password`, which requires the current password.
+WRITABLE_FIELDS = SECRET_FIELDS | PLAIN_FIELDS
+
+
 @router.post("/test-key")
 async def test_api_key(req: TestKeyRequest) -> dict:
     """Validate a single provider API key. For 'openai' also returns the
@@ -97,30 +127,13 @@ async def get_runtime_settings(db: AsyncSession = Depends(get_db)) -> dict:
     s = get_settings()
     overlay = get_overlay()
 
-    secret_fields = {
-        "exa_api_key",
-        "serper_api_key",
-        "hunter_api_key",
-        "github_token",
-        "openai_api_key",
-        "apollo_api_key",
-        "pdl_api_key",
-        "coresignal_api_key",
-        "quickemailverify_api_key",
-        "myemailverifier_api_key",
-        "zerobounce_api_key",
-        "billionverify_api_key",
-        "brightdata_api_key",
-    }
-    plain_fields = {"openai_base_url", "openai_chat_model"}
-
     secrets: dict[str, dict] = {}
-    for field in sorted(secret_fields):
+    for field in sorted(SECRET_FIELDS):
         value = overlay.get(field) or getattr(s, field, None) or ""
         secrets[field] = {"set": bool(value), "masked": _mask(value) if value else ""}
 
     plain: dict[str, str] = {}
-    for field in plain_fields:
+    for field in sorted(PLAIN_FIELDS):
         plain[field] = overlay.get(field) or getattr(s, field, None) or ""
 
     return {"secrets": secrets, "plain": plain}
@@ -133,9 +146,18 @@ async def update_runtime_settings(
 ) -> dict:
     """Persist runtime overrides and apply them immediately.
 
-    Accepts a subset of Settings field names; absent fields are untouched.
-    Empty-string values clear the override so the ``.env`` value applies again.
+    Only the fields in ``WRITABLE_FIELDS`` are accepted; anything else is
+    rejected rather than silently ignored, so a typo in a field name surfaces
+    instead of looking like it saved. Empty-string values clear the override so
+    the ``.env`` value applies again.
     """
+    unknown = sorted(set(req.values) - WRITABLE_FIELDS)
+    if unknown:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Not settable here: {', '.join(unknown)}",
+        )
+
     for field, value in req.values.items():
         await persist_override(db, field, value.strip())
     await db.commit()

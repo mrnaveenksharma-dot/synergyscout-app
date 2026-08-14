@@ -27,3 +27,7 @@ class JobDescription(Base):
     error_message: Mapped[str | None] = mapped_column(Text)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    # Reserved for multi-user. Nullable and unconstrained until a users table
+    # exists — see migration 0006 for why it is added now rather than later.
+    owner_id: Mapped[str | None] = mapped_column(String(64), index=True)

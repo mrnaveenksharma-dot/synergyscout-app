@@ -38,6 +38,7 @@ import { Badge } from "@/components/ui/badge";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { ModelPicker } from "@/components/ui/model-picker";
 import { API_KEY_INFO, SERVICE_INFO } from "@/lib/provider-info";
+import { SecurityCard } from "@/components/security-card";
 import type { ConnectionStatus, ProviderName, UsageSummary } from "@/lib/types";
 import { PROVIDER_STATUS_META } from "@/lib/types";
 
@@ -260,7 +261,13 @@ export default function SettingsPage() {
   const testConnection = async () => {
     setTestState("testing");
     try {
-      const res = await fetch(`${resolveApiUrl()}/health`, { signal: AbortSignal.timeout(6000) });
+      // /health sits at the server root, not under the /api/v1 prefix, so the
+      // prefix has to come off the configured base URL.
+      const root = resolveApiUrl().replace(/\/api\/v\d+$/, "");
+      const res = await fetch(`${root}/health`, {
+        signal: AbortSignal.timeout(6000),
+        credentials: "include",
+      });
       setTestState(res.ok ? "ok" : "fail");
     } catch {
       setTestState("fail");
@@ -892,6 +899,8 @@ export default function SettingsPage() {
             })}
           </CardContent>
         </Card>
+
+        <SecurityCard />
       </div>
     </div>
   );

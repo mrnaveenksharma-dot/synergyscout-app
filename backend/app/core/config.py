@@ -15,6 +15,33 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/synergyscout"
     redis_url: str = "redis://localhost:6379/0"
 
+    # --- Authentication (single account) ---
+    # The password itself is never stored. `auth_password_hash` holds a scrypt
+    # hash, normally set through the first-run setup screen (which persists it to
+    # the app_settings table), but it can also be pinned in .env.
+    auth_password_hash: str | None = None
+    # How long a login lasts. Two weeks: long enough not to be a nuisance on a
+    # personal machine, short enough that a stolen cookie expires.
+    auth_session_ttl_seconds: int = 60 * 60 * 24 * 14
+    # Set true when the API is served over HTTPS so the cookie is TLS-only.
+    auth_cookie_secure: bool = False
+    # Escape hatch for local development and tests. Leaving this true in a
+    # deployment publishes every endpoint, including the one that writes API
+    # keys, so it is refused at startup unless the host is loopback.
+    auth_disabled: bool = False
+    # Docker rewrites a forwarded request's source address to the bridge gateway,
+    # so a browser on the host machine arrives as 172.x.x.x and the loopback-only
+    # first-run setup would refuse its owner. Setting this widens *setup only* to
+    # private ranges. Only safe when the published port is bound to loopback.
+    auth_setup_allow_private_network: bool = False
+
+    # --- Rate limiting ---
+    # Applies per client IP. Login has its own much tighter limit below.
+    rate_limit_requests: int = 300
+    rate_limit_window_seconds: int = 60
+    login_rate_limit_attempts: int = 10
+    login_rate_limit_window_seconds: int = 300
+
     # External APIs (all optional; pipeline degrades gracefully)
     exa_api_key: str | None = None
     serper_api_key: str | None = None

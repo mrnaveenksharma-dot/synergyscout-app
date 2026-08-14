@@ -137,6 +137,11 @@ celery -A app.tasks.celery_app.celery worker --loglevel=info
 | `OPENAI_API_KEY`    | JD parsing, summaries, embeddings              | quality  |
 | `OPENAI_BASE_URL`   | OpenAI-compatible endpoint (optional)          | optional |
 | `OPENAI_CHAT_MODEL` | Chat model used for summaries/scoring (optional) | optional |
+| `AUTH_PASSWORD_HASH` | Set by the app on first run; never edit by hand | auto |
+| `AUTH_SESSION_TTL_SECONDS` | How long a sign-in lasts (default 14 days)  | optional |
+| `AUTH_COOKIE_SECURE` | Set `true` when serving over HTTPS             | prod     |
+| `AUTH_DISABLED`     | Skip the password, loopback only — dev only    | optional |
+| `CORS_ORIGINS`      | Exact frontend origins; `*` is ignored         | yes      |
 
 All keys optional — the pipeline degrades gracefully (heuristic parser, hashing
 embeddings, mock-friendly responses). The LLM endpoint is OpenAI-compatible and
@@ -153,6 +158,11 @@ model are configurable from the Settings page (AI / LLM provider).
 | Method | Path                                    | Description                        |
 | ------ | --------------------------------------- | ---------------------------------- |
 | GET    | `/health`                               | Liveness                           |
+| GET    | `/api/v1/auth/status`                   | Whether a password is set / signed in |
+| POST   | `/api/v1/auth/setup`                    | Set the password (first run, local only) |
+| POST   | `/api/v1/auth/login`                    | Sign in, returns a session cookie  |
+| POST   | `/api/v1/auth/logout`                   | Clear the session cookie           |
+| POST   | `/api/v1/auth/change-password`          | Change it; signs out other devices |
 | POST   | `/api/v1/jobs`                          | Create JD                          |
 | GET    | `/api/v1/jobs`                          | List jobs                          |
 | GET    | `/api/v1/jobs/{id}`                     | Job detail + pipeline status       |
@@ -163,6 +173,14 @@ model are configurable from the Settings page (AI / LLM provider).
 | GET    | `/api/v1/candidates/{id}`               | Candidate detail (contacts, bio)   |
 | PATCH  | `/api/v1/candidates/{id}`               | Shortlist / reject / note          |
 | POST   | `/api/v1/search/semantic`               | pgvector semantic search           |
+
+Everything under `/api/v1` except the `auth` routes requires a session cookie.
+The first time you open the app it asks you to choose a password; that request is
+only accepted from the machine running the backend, so an instance someone else
+finds on the network cannot be claimed out from under you. There is no reset
+link — if the password is lost, clear the `auth_password_hash` row from the
+`app_settings` table (and `AUTH_PASSWORD_HASH` from `.env`) and the app becomes
+claimable again.
 
 ---
 

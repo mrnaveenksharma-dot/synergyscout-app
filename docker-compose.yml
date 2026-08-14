@@ -30,8 +30,18 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/synergyscout
       REDIS_URL: redis://redis:6379/0
+      # Docker rewrites the source address of a forwarded request to the bridge
+      # gateway, so a browser on this very machine arrives looking like
+      # 172.x.x.x rather than 127.0.0.1. Without this, the loopback-only
+      # first-run password setup would refuse the owner. Safe here only because
+      # the published port above is bound to loopback.
+      AUTH_SETUP_ALLOW_PRIVATE_NETWORK: "true"
     ports:
-      - "8000:8000"
+      # Bound to loopback: the API holds provider API keys, and a password is
+      # only set on first run. Publishing on all interfaces would expose the
+      # unclaimed instance to the local network in that window. Change to
+      # "8000:8000" deliberately once a password is set and TLS is in front.
+      - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy

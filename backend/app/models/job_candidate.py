@@ -69,6 +69,9 @@ class JobCandidate(Base):
 
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
+    # Reserved for multi-user; see migration 0006.
+    owner_id: Mapped[str | None] = mapped_column(String(64), index=True)
+
     job: Mapped["JobDescription"] = relationship()  # noqa: F821
     candidate: Mapped["CandidateProfile"] = relationship(  # noqa: F821
         back_populates="jobs"

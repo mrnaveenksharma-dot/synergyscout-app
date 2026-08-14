@@ -55,6 +55,46 @@ interface RequestOptions {
   timeoutMs?: number;
 }
 
+/** An HTTP-level failure, carrying the status so callers can branch on it. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: string;
+  /** True when the server said the app has no password set yet. */
+  readonly setupRequired: boolean;
+
+  constructor(
+    status: number,
+    message: string,
+    detail = "",
+    setupRequired = false,
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+    this.setupRequired = setupRequired;
+  }
+}
+
+/** 401/403 — the caller is not signed in, or is signed out mid-session. */
+export function isAuthError(err: unknown): err is ApiError {
+  return err instanceof ApiError && (err.status === 401 || err.status === 403);
+}
+
+type AuthErrorListener = (err: ApiError) => void;
+const authErrorListeners = new Set<AuthErrorListener>();
+
+/**
+ * Register a callback for "you are not signed in" responses.
+ *
+ * The sign-in gate uses this so that a 401 arriving from *any* background query
+ * puts the sign-in screen back up, instead of that one panel failing quietly.
+ */
+export function onAuthError(listener: AuthErrorListener): () => void {
+  authErrorListeners.add(listener);
+  return () => authErrorListeners.delete(listener);
+}
+
 async function request<T>(
   path: string,
   options: RequestOptions = {},
@@ -71,14 +111,39 @@ async function request<T>(
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
+      // The session lives in an httponly cookie, so it is never readable by
+      // this code — the browser has to be told to attach it.
+      credentials: "include",
     });
     if (!res.ok) {
-      throw new Error(`API ${method} ${path} failed with ${res.status}`);
+      const detail = await readDetail(res);
+      const err = new ApiError(
+        res.status,
+        `API ${method} ${path} failed with ${res.status}`,
+        detail,
+        res.headers.get("X-Synergyscout-Setup-Required") === "1",
+      );
+      if (isAuthError(err)) {
+        for (const listener of authErrorListeners) listener(err);
+      }
+      throw err;
     }
     const text = await res.text();
     return (text ? JSON.parse(text) : undefined) as T;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function readDetail(res: Response): Promise<string> {
+  try {
+    const text = await res.text();
+    if (!text) return "";
+    const parsed = JSON.parse(text) as { detail?: unknown };
+    if (typeof parsed.detail === "string") return parsed.detail;
+    return text;
+  } catch {
+    return "";
   }
 }
 
@@ -94,6 +159,9 @@ async function withMockFallback<T>(
   try {
     return await request<T>(path, options);
   } catch (err) {
+    // Never paper over "not signed in" with demo data: it would look like the
+    // app is working while every write is being rejected.
+    if (isAuthError(err)) throw err;
     console.warn(
       `[SynergyScout] API unreachable at ${resolveApiUrl()}, using demo data: ${path}`,
       err,
@@ -101,6 +169,52 @@ async function withMockFallback<T>(
     await simulateDelay();
     return mock();
   }
+}
+
+// ---- Authentication ----
+
+export interface AuthStatus {
+  configured: boolean;
+  authenticated: boolean;
+  auth_disabled: boolean;
+  expires_at: string | null;
+  can_setup: boolean;
+  min_password_length: number;
+}
+
+export function fetchAuthStatus(): Promise<AuthStatus> {
+  return request<AuthStatus>("/auth/status", { method: "GET", timeoutMs: 5000 });
+}
+
+export function setupPassword(password: string): Promise<AuthStatus> {
+  return request<AuthStatus>("/auth/setup", {
+    method: "POST",
+    body: { password },
+    timeoutMs: 15000,
+  });
+}
+
+export function login(password: string): Promise<AuthStatus & { token: string }> {
+  return request<AuthStatus & { token: string }>("/auth/login", {
+    method: "POST",
+    body: { password },
+    timeoutMs: 15000,
+  });
+}
+
+export function logout(): Promise<void> {
+  return request<void>("/auth/logout", { method: "POST", timeoutMs: 5000 });
+}
+
+export function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<AuthStatus> {
+  return request<AuthStatus>("/auth/change-password", {
+    method: "POST",
+    body: { current_password: currentPassword, new_password: newPassword },
+    timeoutMs: 15000,
+  });
 }
 
 // ---- Jobs ----
