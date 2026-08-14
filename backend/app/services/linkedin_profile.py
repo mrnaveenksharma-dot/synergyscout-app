@@ -37,7 +37,7 @@ from typing import Any
 
 HEADER_RE = re.compile(r"^#\s+(.+)$")
 CONNECTIONS_RE = re.compile(
-    r"([\d,]+)\s+connections\s*[•·,]\s*([\d,]+)\s+followers", re.I
+    r"([\d,]+)\s+connections\s*[•·,]\s*([\d,]+)\s+followers", re.IGNORECASE
 )
 
 
@@ -208,14 +208,17 @@ def _parse_experience(body: str) -> list[dict[str, Any]]:
                     dr = _parse_date_range(line)
                     cur_role["period"] = dr["period"]
                     cur_role["location"] = dr["location"]
-            elif line.startswith("Department:") or line.startswith("Level:"):
+            elif line.startswith(("Department:", "Level:")):
                 pass  # metadata, skip
             elif " is a " in line and len(line) > 40:
                 pass  # company blurb, skip
-            elif not cur_role.get("description") and len(line) > 15:
+            elif (
+                not cur_role.get("description")
+                and len(line) > 15
+                and not cur_role["period"]
+            ):
                 # A short single-line role note (e.g. "Machine Learning and NLP")
-                if not cur_role["period"]:
-                    cur_role["period"] = line
+                cur_role["period"] = line
         elif cur_company is not None:
             pass  # text under a company-only heading without roles yet
 
@@ -240,7 +243,7 @@ def _parse_education(body: str) -> list[dict[str, Any]]:
             link = re.search(r"\[([^\]]+)\]\(([^)]+)\)", head)
             display = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", head)
             # "Bachelor of Technology - BTech, EE at School" -> split at ' at '
-            m_at = re.search(r"^(.*?)\s+at\s+(.+)$", display, re.S)
+            m_at = re.search(r"^(.*?)\s+at\s+(.+)$", display, re.DOTALL)
             if m_at:
                 current["degree"] = m_at.group(1).strip()
                 current["school"] = m_at.group(2).strip()

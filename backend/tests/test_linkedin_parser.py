@@ -1,6 +1,5 @@
 """Tests for the LinkedIn markdown parser (Exa profile rendering)."""
 
-import pytest
 
 from app.services.linkedin_profile import parse_linkedin_markdown
 

@@ -333,17 +333,21 @@ def _extract_role_title(raw_text: str) -> str:
     # opening filler, not the boilerplate heading line.
     for pattern in (
         # "We are seeking a Senior X Engineer to..." / "hiring an X Developer"
-        r"(?i)(?:seeking|hiring|looking for|recruiting|need|want|for a|for an|"
-        r"we are|we're)\s+(?:a|an)\s+"
-        r"(senior|staff|lead|principal|junior|head of|director)?\s*"
-        r"([a-z][\w\s&\-/+.]*?)\s*"
-        r"(engineer|developer|scientist|architect|designer|manager|analyst|researcher|consultant)"
-        r"(?=\s*(?:,|\.|;|\(|·|–|-| to | at | for | in | with ))",
+        (
+            r"(?i)(?:seeking|hiring|looking for|recruiting|need|want|for a|for an|"
+            r"we are|we're)\s+(?:a|an)\s+"
+            r"(senior|staff|lead|principal|junior|head of|director)?\s*"
+            r"([a-z][\w\s&\-/+.]*?)\s*"
+            r"(engineer|developer|scientist|architect|designer|manager|analyst|researcher|consultant)"
+            r"(?=\s*(?:,|\.|;|\(|·|–|-| to | at | for | in | with ))"
+        ),
         # Plain title line: "Senior Application Security Engineer"
-        r"(?i)(senior|staff|lead|principal|junior|head of|director)?\s*"
-        r"([a-z][\w\s&\-/+.]*?)\s*"
-        r"(engineer|developer|scientist|architect|designer|manager|analyst|researcher|consultant)"
-        r"(?:\s*(?:\(|·|,|\||\n|$| with | at | for | in ))",
+        (
+            r"(?i)(senior|staff|lead|principal|junior|head of|director)?\s*"
+            r"([a-z][\w\s&\-/+.]*?)\s*"
+            r"(engineer|developer|scientist|architect|designer|manager|analyst|researcher|consultant)"
+            r"(?:\s*(?:\(|·|,|\||\n|$| with | at | for | in ))"
+        ),
     ):
         m = re.search(pattern, first_line)
         if m:
@@ -444,7 +448,7 @@ def _split_title_variants(
     abbreviations: list[str] = []
     for v in variants[1:]:
         words = v.split()
-        tokens = set(w.lower() for w in words)
+        tokens = {w.lower() for w in words}
         if len(words) < len(primary.split()) or tokens & acronyms:
             abbreviations.append(v)
         else:

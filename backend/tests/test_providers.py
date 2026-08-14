@@ -81,12 +81,6 @@ async def test_exa_serp_uses_include_domains(respx_mock):
     to LinkedIn via includeDomains AND strips Boolean operators before hitting
     the neural engine (which does not understand AND/OR/-)."""
     _set_keys(exa_api_key="exa-key")
-    expected_payload = {
-        "query": 'x "senior ai engineer"',
-        "numResults": 10,
-        "type": "auto",
-        "includeDomains": ["linkedin.com"],
-    }
     respx.post("https://api.exa.ai/search").mock(
         return_value=Response(
             200,

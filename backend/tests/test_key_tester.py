@@ -5,8 +5,8 @@ import pytest
 import respx
 from httpx import Response
 
-from app.services.key_tester import run_connection_checks, test_key as validate_key
-from app.services.key_tester import verify_model_connection
+from app.services.key_tester import run_connection_checks, verify_model_connection
+from app.services.key_tester import test_key as validate_key
 
 
 @pytest.mark.asyncio

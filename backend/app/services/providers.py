@@ -647,7 +647,7 @@ def _exa_keyword_query(query: str) -> str:
     the candidate.
     """
     q = re.sub(r"site:[^\s)]+", "", query)
-    q = re.sub(r"\s+AND\s+|\s+OR\s+|\s+NOT\s+", " ", q, flags=re.I)
+    q = re.sub(r"\s+AND\s+|\s+OR\s+|\s+NOT\s+", " ", q, flags=re.IGNORECASE)
     q = re.sub(r"-[A-Za-z]+(?::\"?[^\s\"]*\"?)?", " ", q)
     q = q.replace("(", " ").replace(")", " ")
     return " ".join(q.split())
@@ -690,7 +690,7 @@ async def _serp_bing(query: str, *, num: int) -> list[dict[str, Any]]:
     linkedin_only = "linkedin.com/in/" in query
     results: list[dict[str, Any]] = []
     for block in re.split(r'<li class="b_algo"', text)[1:]:
-        m = re.search(r'<h2[^>]*><a href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
+        m = re.search(r'<h2[^>]*><a href="([^"]+)"[^>]*>(.*?)</a>', block, re.DOTALL)
         if not m:
             continue
         url = m.group(1)

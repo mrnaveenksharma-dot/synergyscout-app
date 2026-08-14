@@ -2,7 +2,7 @@
 
 from app.api.v1.endpoints.jobs import _candidate_link_dict, _fallback_outreach
 from app.models import CandidateProfile, ContactInfo, JobCandidate, JobDescription
-from app.models.job_candidate import OUTREACH_STATUSES, PIPELINE_STAGES
+from app.models.job_candidate import PIPELINE_STAGES
 
 
 def _profile_with_contacts(**kwargs) -> CandidateProfile:

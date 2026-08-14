@@ -1,6 +1,6 @@
 """Dashboard overview: cross-job funnel, attention queue, provider/runs health."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
@@ -126,7 +126,7 @@ async def dashboard_overview(db: AsyncSession = Depends(get_db)) -> dict:
     ) or 0
 
     return {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "totals": {
             "candidates": sum(stages.values()),
             "stages": stages,

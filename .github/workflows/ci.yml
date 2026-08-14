@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main, "hardening-and-sourcing-engine"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend — lint and tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        # pgvector image so `CREATE EXTENSION vector` works in the test DB.
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      # tests/db.py appends `_test` to the database name, so this points at
+      # `synergyscout_ci_test` and can never touch a real database.
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/synergyscout_ci
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install backend with dev extras
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Tests
+        run: pytest -q
+
+  frontend:
+    name: Frontend — typecheck
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      # No ESLint config in the repo yet, so `next lint` would be interactive.
+      # TypeScript is the real gate: it catches the API-shape drift that matters.
+      - run: npm run typecheck
