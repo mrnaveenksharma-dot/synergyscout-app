@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import DateTime, Float, String, Text, func
+from sqlalchemy import Boolean, DateTime, Float, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -51,6 +51,13 @@ class CandidateProfile(Base):
 
     # Semantic Search Embedding
     embedding = mapped_column(Vector(settings.embedding_dim), nullable=True)
+    # True when `embedding` came from the real embedding API, False when it is the
+    # deterministic MD5-hash fallback (`scorer._fallback_embedding`) written when
+    # no key was configured at profiling time. Both used to land in the same
+    # column with no way to tell them apart, so a vector search returned hash
+    # vectors as if they were neighbours — noise that reads as a match. Vector
+    # queries filter on this; a later run with a key set backfills the real vector.
+    embedding_is_semantic: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # Rich source metadata (JSONB)
     raw_data: Mapped[dict | None] = mapped_column(JSONB, default=dict)

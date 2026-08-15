@@ -631,9 +631,66 @@ Updated as work lands. Each line names the commit so the code is findable.
   the pooled client open on exit). Existing fetch stubs across
   `test_run_budget.py`, `test_pipeline_guards.py` and `test_discovery_batching.py`
   were widened to accept the new shared-`crawler` argument. 468 tests, ruff clean,
-  pyright clean, `tsc --noEmit` clean. **Uncommitted** — batched with the wider
-  performance work pending the user's commit decision.
-- [ ] D — fit-scoring accuracy and tagged embeddings
+  pyright clean, `tsc --noEmit` clean. Committed as `120a41a`.
+- [x] **D — fit-scoring accuracy and tagged embeddings.**
+
+  The engine was finding the right people and then ranking them wrong. Six
+  changes fix how a candidate's score is computed so the number on the card
+  means what a recruiter thinks it means.
+
+  **D1 — skill matching that reads whole words, through an alias map.** The old
+  score checked `skill in text`, so "Go" matched "Django", "Google" and
+  "algorithm", and "R" matched essentially every profile ever written. Each
+  candidate was inflated by a different, accidental amount — which scrambles a
+  ranking worse than a uniform error would. New `skill_present` matches single
+  words only on word boundaries and multi-word skills ("machine learning") as a
+  phrase, and a small alias map treats "Go"/"Golang", "postgres"/"PostgreSQL",
+  "k8s"/"kubernetes", "js"/"node"/"JavaScript" and the like as the same skill,
+  so a genuine match isn't missed just because the profile spelled it
+  differently.
+
+  **D2 — a score that means the same thing on every job.** The old score divided
+  hits by the total number of skills the JD listed, so a job that happened to
+  extract 30 skills made everyone look weak and a job with 4 made everyone look
+  strong — "above 70" meant something different per role. The score is now the
+  mean of each skill *group's* coverage, so it measures how broadly a candidate
+  covers the role's skill categories rather than a raw count, and 70 is 70
+  across jobs.
+
+  **D3 / D5 — score the candidate's real profile, not the page around it.**
+  `raw_bio` is the unedited LinkedIn page markdown, complete with the "People
+  also viewed" sidebar and recommended-job blocks — so a skill in a *stranger's*
+  headline counted for this candidate, and the first several thousand characters
+  the summary and embedding saw were often page header rather than Skills and
+  Experience. New `build_candidate_text` builds the scoring/embedding/summary
+  text from the structured LinkedIn parse (name, headline, skills, and each
+  role's title/company/description) when it's available, and falls back to
+  `raw_bio` for GitHub-only or open-web candidates who have no structured
+  profile.
+
+  **D4 — take seniority into account.** The JD's parsed seniority and years were
+  extracted and then never used, so a two-year engineer whose profile dodged the
+  negative keywords ranked purely on skill words. New `seniority_penalty` scales
+  the score down when the role wants senior-and-above (or several years) and the
+  candidate's own text carries junior markers ("intern", "graduate", "fresher").
+  It's deliberately the modest, high-signal half — exact tenure from the messy
+  experience-date strings isn't attempted, because dividing a score by a noisy
+  number introduces its own errors.
+
+  **D6 — keep real embeddings apart from placeholder ones.** When no embedding
+  API is configured the engine uses a deterministic hash "embedding" so the
+  pipeline still runs — but those vectors aren't semantic, and letting them into
+  a similarity search returns meaningless neighbours. Candidates now carry an
+  `embedding_is_semantic` flag (migration `0010`), the pipeline sets it per
+  candidate, and semantic search both refuses to run when the *query* couldn't be
+  truly embedded and filters to rows whose embedding is genuinely semantic — so
+  search results stay meaningful in offline mode instead of returning noise.
+
+  New `tests/test_scorer.py` (17 — word-boundary and alias matching, the
+  group-normalised scale, cross-job comparability, the seniority penalty in
+  isolation and through the semantic blend, structured-vs-raw candidate text,
+  and the existing cosine/semantic-blend behaviour). 478 tests, ruff clean,
+  pyright clean, `tsc --noEmit` clean.
 - [ ] 2.1 + 2.4 — HNSW index and filter-before-limit
 - [ ] 4.1 — search the internal pool before spending API calls
 - [ ] 4.10a — seen-URL ledger, run records, stale-run reaper

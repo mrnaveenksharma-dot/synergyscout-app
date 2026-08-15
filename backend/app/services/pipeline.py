@@ -510,7 +510,7 @@ class Pipeline:
                 summaries = await asyncio.gather(
                     *(
                         scorer.generate_summary(
-                            p["candidate_obj"]["raw_bio"],
+                            p["embed_text"],
                             p["candidate_obj"]["full_name"],
                         )
                         for p in surviving
@@ -524,15 +524,18 @@ class Pipeline:
                     candidate_obj = prep["candidate_obj"]
                     fit_score = scorer.compute_fit_score_semantic(
                         parsed.skills,
-                        candidate_obj["raw_bio"] or skills_text,
+                        prep["embed_text"] or skills_text,
                         jd_embedding,
                         cand_embedding,
                         semantic=jd_semantic and cand_semantic,
+                        required_seniority=parsed.seniority,
+                        required_years=parsed.years_experience,
                     )
                     profile = await self._upsert_candidate(candidate_obj)
                     profile.fit_score = fit_score
                     profile.ai_summary = summary
                     profile.embedding = cand_embedding
+                    profile.embedding_is_semantic = cand_semantic
                     await talent_pool.classify_profile(
                         self.session, profile, cards=cards
                     )
@@ -687,10 +690,7 @@ class Pipeline:
             company_name=candidate_obj.get("current_company"),
         )
 
-        embed_text = (
-            f"{candidate_obj['full_name']} {candidate_obj['headline'] or ''} "
-            f"{candidate_obj['raw_bio'] or ''}"
-        )
+        embed_text = scorer.build_candidate_text(candidate_obj)
         return {
             "source": source,
             "candidate_obj": candidate_obj,
