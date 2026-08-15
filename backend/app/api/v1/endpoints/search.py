@@ -33,12 +33,18 @@ async def semantic_search(
     if not query_semantic:
         return {"items": [], "total": 0}
 
+    # The fit-score floor must be applied *before* the limit, in SQL. The old
+    # code limited to N rows and then dropped the ones below the floor in Python,
+    # so "give me 25 candidates scoring 80+" could return 3 — the other 22 slots
+    # were spent on high-similarity rows that failed the floor and were discarded.
+    # Filtering in WHERE means the limit counts only rows that already qualify.
     stmt = (
         select(CandidateProfile)
         .where(CandidateProfile.embedding_is_semantic.is_(True))
+        .where(CandidateProfile.fit_score >= payload.min_fit_score)
         .order_by(CandidateProfile.embedding.cosine_distance(query_embedding))
         .limit(payload.limit)
     )
     rows = await db.execute(stmt)
-    items = [c for c in rows.scalars().all() if c.fit_score >= payload.min_fit_score]
+    items = list(rows.scalars().all())
     return {"items": items, "total": len(items)}

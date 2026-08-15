@@ -691,7 +691,34 @@ Updated as work lands. Each line names the commit so the code is findable.
   isolation and through the semantic blend, structured-vs-raw candidate text,
   and the existing cosine/semantic-blend behaviour). 478 tests, ruff clean,
   pyright clean, `tsc --noEmit` clean.
-- [ ] 2.1 + 2.4 — HNSW index and filter-before-limit
+- [x] **2.1 + 2.4 — HNSW index and filter-before-limit.**
+
+  Two search defects, one fast to hit, one that silently returns wrong results.
+
+  **2.1 — index the vector column.** The `embedding` column had no index, so
+  every semantic search was an exact sequential scan: PostgreSQL computed a
+  1536-number cosine distance for *every* candidate row, then sorted them. Fine
+  at a few hundred people, linearly slower as the Talent Lake fills up. Migration
+  `0011` adds an HNSW index (`vector_cosine_ops`, matching the cosine distance the
+  query uses). HNSW rather than IVFFlat because the pool grows continuously and
+  never has a natural "retrain" moment — HNSW needs no training step. The index is
+  **partial** (`WHERE embedding_is_semantic`), mirroring exactly the D6 filter the
+  query applies: the hash-fallback vectors are never returned by search, so
+  indexing them would only bloat the graph. When a later run backfills a real
+  vector and flips the flag, that row enters the index automatically.
+
+  **2.4 — apply the fit-score floor before the limit, not after.** The endpoint
+  limited to N rows in SQL and *then* dropped the ones below `min_fit_score` in
+  Python — so "give me 25 candidates scoring 80+" could return 3, because the 25
+  slots were spent on the closest rows by similarity, most of which failed the
+  floor and were thrown away. The floor is now a SQL `WHERE`, so the limit only
+  ever counts rows that already qualify. A recruiter asking for 25 strong matches
+  now gets 25 whenever 25 exist.
+
+  New `tests/test_semantic_search.py` (2 — the floor is applied before the limit,
+  and non-semantic rows are never ranked) and an assertion added to the migration
+  test that `0011` creates a partial HNSW index. 480 tests, ruff clean, pyright
+  clean, `tsc --noEmit` clean.
 - [ ] 4.1 — search the internal pool before spending API calls
 - [ ] 4.10a — seen-URL ledger, run records, stale-run reaper
 - [ ] 3.1 + 3.2 — channel reality and real sending

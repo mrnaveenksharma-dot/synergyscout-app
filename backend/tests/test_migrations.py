@@ -80,6 +80,20 @@ def test_migrations_run_on_a_database_with_no_extensions(bare_dsn):
 
             revision = await conn.fetchval("SELECT version_num FROM alembic_version")
             assert revision, "alembic_version must be stamped after upgrade"
+
+            # 0011 must add the HNSW index the semantic search relies on — without
+            # it every search is a sequential scan. It is a partial index over the
+            # semantic rows only, matching the query's WHERE clause.
+            index = await conn.fetchval(
+                """
+                SELECT indexdef FROM pg_indexes
+                WHERE tablename = 'candidate_profiles'
+                  AND indexname = 'ix_candidate_profiles_embedding_hnsw'
+                """
+            )
+            assert index, "0011 must create the HNSW index on candidate_profiles.embedding"
+            assert "hnsw" in index.lower(), "the index must be HNSW, not a plain btree"
+            assert "embedding_is_semantic" in index, "the index must be partial (semantic rows)"
         finally:
             await conn.close()
 
