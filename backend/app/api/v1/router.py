@@ -6,6 +6,7 @@ from app.api.v1.endpoints import (
     dashboard,
     jobs,
     providers,
+    runs,
     search,
     settings,
     sourcing,
@@ -30,5 +31,6 @@ protected.include_router(providers.router)
 protected.include_router(settings.router)
 protected.include_router(talent_pool.router)
 protected.include_router(dashboard.router)
+protected.include_router(runs.router)
 
 api_router.include_router(protected)

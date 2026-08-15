@@ -762,7 +762,37 @@ Updated as work lands. Each line names the commit so the code is findable.
   the external target drops by the pool yield but never below the floor, and a
   pooled candidate is not re-profiled). 486 tests, ruff clean, pyright clean,
   `tsc --noEmit` clean.
-- [ ] 4.10a — seen-URL ledger, run records, stale-run reaper
+- [x] **4.10a — seen-URL ledger, run records, stale-run reaper.**
+  A re-run of the same job is now cheap and honest. Three pieces:
+  - **Seen-URL ledger** (`sourcing_seen_urls`, unique on `(job_id, url)`):
+    before enrichment, every discovered URL is canonicalised the same way
+    dedupe does and checked against what earlier runs already saw for this job.
+    A repeat costs one index lookup instead of a fetch + summary + embedding; a
+    record with no usable URL is always kept (it can't be checked, and dropping
+    it would lose a candidate). Lives in `run_records.filter_unseen`, wired into
+    the pipeline as stage 2b right after discovery.
+  - **Run records** (`sourcing_runs`): `run()` opens a `RUNNING` row at the
+    start (`start_run`) and closes it at the end (`finalize_run`), which counts
+    the job's candidate links and sets `COMPLETE` when that meets target or
+    `COMPLETE_UNDER_TARGET` when it falls short — so a thin run is visible as
+    such. Each row captures trigger, counts (queries issued, URLs seen, new
+    candidates, internal-pool hits) and timings.
+  - **Stale-run reaper**: the existing job-state reaper (any SOURCING job with
+    no heartbeat for >30 min → FAILED) now also calls
+    `run_records.fail_active_runs`, so an orphaned `RUNNING` row is closed to
+    FAILED instead of spinning forever in the runs list.
+  - Surfaced end-to-end: `GET /runs` returns real run history (joined to the job
+    title), and the `/runs` page now shows actual runs — status badge, new
+    candidates, how many came from the pool, URLs seen, start time — instead of
+    faking runs from the jobs list.
+  Persistence kept out of `pipeline.py` (models in `sourcing_run.py`, logic in
+  `run_records.py`) so the pipeline still reads as a sequence of stages.
+  Migration `0012` (verified applying on a bare DB by `test_migrations.py`).
+  New `test_run_records.py` covers the ledger (records new, skips a URL a prior
+  run saw even in a different shape, dedups within a batch, keeps URL-less
+  records) and the run lifecycle (COMPLETE vs COMPLETE_UNDER_TARGET, tolerates
+  no run, reaper closes RUNNING rows). 496 tests, ruff clean, pyright clean,
+  `tsc --noEmit` clean.
 - [ ] 3.1 + 3.2 — channel reality and real sending
 - [ ] 3.3 + 3.4 — reply capture and the follow-up sequence
 - [ ] 6.1 + 6.2 — Today dashboard and Outreach nav

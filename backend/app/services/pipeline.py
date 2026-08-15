@@ -28,6 +28,7 @@ from app.services import (
     job_state,
     normalizer,
     prescreen,
+    run_records,
     scorer,
     talent_pool,
     waterfall,
@@ -133,6 +134,7 @@ class Pipeline:
             logger.error("job %s not found", job_id)
             return
 
+        run = await run_records.start_run(self.session, job_id, trigger="MANUAL")
         try:
             # 1. Parse JD
             job.status = "PARSING"
@@ -163,6 +165,14 @@ class Pipeline:
             external_target = self._external_target(internal_count)
 
             urls = await self._discover_candidates(parsed, min_target=external_target)
+
+            # 2b. Seen-URL ledger (4.10a). Drop anyone a previous run of THIS job
+            # already discovered, so a re-run pays one index lookup per repeat
+            # instead of a fetch + summary + embedding. The genuinely new URLs are
+            # recorded against this run. Records with no usable URL are kept.
+            urls, seen_skipped = await run_records.filter_unseen(
+                self.session, job_id, urls, run_id=run.id
+            )
             await self._set_progress(job, 35)
 
             # 3-6. Profile each candidate — skipping anyone the internal pool
@@ -176,6 +186,14 @@ class Pipeline:
                     self._fetch_failures,
                     len(urls),
                 )
+            await run_records.finalize_run(
+                self.session,
+                run,
+                target=settings.linkedin_min_target,
+                internal_pool_hits=internal_count,
+                urls_seen=len(urls) + seen_skipped,
+                queries_issued=len(parsed.xray_queries or []),
+            )
             job.status = "COMPLETE"
             job.progress = 100
             job.heartbeat_at = None  # nothing is running any more

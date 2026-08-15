@@ -102,6 +102,12 @@ async def reap_stale_jobs(session: AsyncSession) -> list[str]:
             "while it was working. Press Run again to start it over."
         )
         job.heartbeat_at = None
+        # Close any SourcingRun row this job left open, so the runs list doesn't
+        # show a run spinning forever. Imported here rather than at module top to
+        # avoid a cycle (run_records imports this module).
+        from app.services import run_records
+
+        await run_records.fail_active_runs(session, job.id)
         reaped.append(job.id)
     if reaped:
         await session.commit()

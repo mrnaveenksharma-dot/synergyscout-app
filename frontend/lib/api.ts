@@ -35,6 +35,7 @@ import type {
   SkillCard,
   SkillCardCandidatesResponse,
   SkillCardListResponse,
+  SourcingRunListResponse,
   SourcingStatus,
   UsageSummary,
 } from "./types";
@@ -350,6 +351,16 @@ export function fetchSourcingStatus(jobId: string): Promise<SourcingStatus> {
         stalled: false,
       };
     },
+  );
+}
+
+// ---- Sourcing runs (history) ----
+
+export function fetchSourcingRuns(limit = 50): Promise<SourcingRunListResponse> {
+  return withMockFallback(
+    `/runs?limit=${limit}`,
+    { method: "GET" },
+    async () => ({ items: [], total: 0 }),
   );
 }
 

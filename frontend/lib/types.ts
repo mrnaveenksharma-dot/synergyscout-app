@@ -290,6 +290,31 @@ export interface SourcingStatus {
   stalled: boolean;
 }
 
+export type SourcingRunStatus =
+  | "RUNNING"
+  | "COMPLETE"
+  | "COMPLETE_UNDER_TARGET"
+  | "FAILED";
+
+export interface SourcingRun {
+  id: string;
+  job_id: string;
+  job_title: string;
+  trigger: "MANUAL" | "SCHEDULED";
+  status: SourcingRunStatus;
+  started_at: string | null;
+  finished_at: string | null;
+  queries_issued: number;
+  urls_seen: number;
+  new_candidates: number;
+  internal_pool_hits: number;
+}
+
+export interface SourcingRunListResponse {
+  items: SourcingRun[];
+  total: number;
+}
+
 export interface SkillCard {
   id: string;
   name: string;

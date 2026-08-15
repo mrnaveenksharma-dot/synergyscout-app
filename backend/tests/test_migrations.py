@@ -94,6 +94,21 @@ def test_migrations_run_on_a_database_with_no_extensions(bare_dsn):
             assert index, "0011 must create the HNSW index on candidate_profiles.embedding"
             assert "hnsw" in index.lower(), "the index must be HNSW, not a plain btree"
             assert "embedding_is_semantic" in index, "the index must be partial (semantic rows)"
+
+            # 0012 must create the run-bookkeeping tables: the seen-URL ledger
+            # (so a re-run skips URLs already fetched) and the per-run record.
+            tables = {
+                row["table_name"]
+                for row in await conn.fetch(
+                    """
+                    SELECT table_name FROM information_schema.tables
+                    WHERE table_schema = 'public'
+                      AND table_name IN ('sourcing_seen_urls', 'sourcing_runs')
+                    """
+                )
+            }
+            assert "sourcing_seen_urls" in tables, "0012 must create the seen-URL ledger"
+            assert "sourcing_runs" in tables, "0012 must create the run record table"
         finally:
             await conn.close()
 
