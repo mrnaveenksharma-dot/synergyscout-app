@@ -14,7 +14,7 @@ import {
   Send,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { draftOutreachMessage } from "@/lib/api";
+import { draftOutreachMessage, sendOutreach } from "@/lib/api";
 import { OUTREACH_STATUS_META, OUTREACH_STATUSES, type OutreachStatus } from "@/lib/types";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -77,6 +77,7 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
   const [drafting, setDrafting] = React.useState<Record<string, boolean>>({});
   const [messages, setMessages] = React.useState<Record<string, string>>({});
   const [sending, setSending] = React.useState<Record<string, boolean>>({});
+  const [errors, setErrors] = React.useState<Record<string, string>>({});
   const q = search.trim().toLowerCase();
 
   const pool = candidates
@@ -106,13 +107,42 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
     }
   };
 
-  const markContacted = (candidate: JobCandidate) => {
+  // Real send. EMAIL goes out automatically through Resend; LINKEDIN records the
+  // user's "I sent it" confirmation (no platform lets a tool send it). Either way
+  // the backend advances the funnel and writes a timeline event, so we only need
+  // to reflect the new status locally on success.
+  const send = async (candidate: JobCandidate, channel: "EMAIL" | "LINKEDIN") => {
+    const body = (messages[candidate.id] ?? candidate.outreach_message ?? "").trim();
+    if (!body) {
+      setErrors((prev) => ({ ...prev, [candidate.id]: "Draft a message first." }));
+      return;
+    }
     setSending((prev) => ({ ...prev, [candidate.id]: true }));
-    onPatch(candidate.id, {
-      outreach_status: "CONTACTED",
-      outreach_channel: candidate.linkedin_url ? "LINKEDIN" : "EMAIL",
-    });
-    setTimeout(() => setSending((prev) => ({ ...prev, [candidate.id]: false })), 500);
+    setErrors((prev) => ({ ...prev, [candidate.id]: "" }));
+    try {
+      const event = await sendOutreach(job.id, candidate.id, { channel, body });
+      if (event.status === "FAILED") {
+        setErrors((prev) => ({
+          ...prev,
+          [candidate.id]: event.error ?? "Send failed.",
+        }));
+        return;
+      }
+      onPatch(candidate.id, {
+        outreach_status:
+          candidate.outreach_status === "NOT_CONTACTED"
+            ? "CONTACTED"
+            : candidate.outreach_status,
+        outreach_channel: channel,
+      });
+    } catch (err) {
+      setErrors((prev) => ({
+        ...prev,
+        [candidate.id]: err instanceof Error ? err.message : "Send failed.",
+      }));
+    } finally {
+      setSending((prev) => ({ ...prev, [candidate.id]: false }));
+    }
   };
 
   return (
@@ -256,15 +286,43 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
                   <span className="text-[11px] text-slate-400">
                     Fit {candidate.fit_score} · {candidate.location ?? "location n/a"}
                   </span>
-                  <Button size="sm" onClick={() => markContacted(candidate)} disabled={isSending}>
-                    {isSending ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Send className="h-3.5 w-3.5" />
+                  <div className="flex items-center gap-2">
+                    {candidate.has_email && (
+                      <Button
+                        size="sm"
+                        onClick={() => send(candidate, "EMAIL")}
+                        disabled={isSending}
+                        title="Send this email automatically through Resend"
+                      >
+                        {isSending ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Mail className="h-3.5 w-3.5" />
+                        )}
+                        Send email
+                      </Button>
                     )}
-                    Mark as contacted
-                  </Button>
+                    <Button
+                      size="sm"
+                      variant={candidate.has_email ? "outline" : "primary"}
+                      onClick={() => send(candidate, "LINKEDIN")}
+                      disabled={isSending}
+                      title="You send this on LinkedIn by hand — this records that you did"
+                    >
+                      {isSending ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Linkedin className="h-3.5 w-3.5" />
+                      )}
+                      I sent it on LinkedIn
+                    </Button>
+                  </div>
                 </div>
+                {errors[candidate.id] && (
+                  <p className="mt-2 text-[11px] text-red-600 dark:text-red-400">
+                    {errors[candidate.id]}
+                  </p>
+                )}
               </div>
             );
           })}

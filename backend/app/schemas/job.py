@@ -52,3 +52,31 @@ class JobFunnel(BaseModel):
     total: int
     stages: dict[str, int]
     outreach: dict[str, int]
+
+
+class OutreachSendRequest(BaseModel):
+    """Send (email) or log-as-sent (LinkedIn/WhatsApp) one outbound message."""
+
+    channel: str = Field(..., description="EMAIL | LINKEDIN | WHATSAPP")
+    body: str = Field(..., min_length=1)
+    subject: str | None = Field(default=None, max_length=500)
+
+
+class OutreachEventRead(BaseModel):
+    """One message in a candidate's outreach timeline for a job."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    channel: str
+    direction: str
+    status: str
+    subject: str | None
+    body: str | None
+    to_address: str | None
+    provider: str | None
+    provider_message_id: str | None
+    error: str | None
+    sent_at: datetime | None
+    created_at: datetime
+

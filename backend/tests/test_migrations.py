@@ -103,12 +103,13 @@ def test_migrations_run_on_a_database_with_no_extensions(bare_dsn):
                     """
                     SELECT table_name FROM information_schema.tables
                     WHERE table_schema = 'public'
-                      AND table_name IN ('sourcing_seen_urls', 'sourcing_runs')
+                      AND table_name IN ('sourcing_seen_urls', 'sourcing_runs', 'outreach_events')
                     """
                 )
             }
             assert "sourcing_seen_urls" in tables, "0012 must create the seen-URL ledger"
             assert "sourcing_runs" in tables, "0012 must create the run record table"
+            assert "outreach_events" in tables, "0013 must create the outreach timeline table"
         finally:
             await conn.close()
 

@@ -793,7 +793,30 @@ Updated as work lands. Each line names the commit so the code is findable.
   records) and the run lifecycle (COMPLETE vs COMPLETE_UNDER_TARGET, tolerates
   no run, reaper closes RUNNING rows). 496 tests, ruff clean, pyright clean,
   `tsc --noEmit` clean.
-- [ ] 3.1 + 3.2 — channel reality and real sending
+- [x] **3.1 + 3.2 — channel reality and real sending.** Email is the one
+  channel a tool can actually send, so it now sends for real through Resend
+  (`email_sender.py` — never raises; returns a structured `{ok, ...}` so a
+  provider refusal becomes a recorded FAILED event and a 502, not a 500). The
+  send rules live in `outreach.py`, apart from HTTP, so they're unit-testable:
+  EMAIL auto-sends and picks the best (verified, then most-confident) address on
+  file; LINKEDIN/WHATSAPP can't be sent by any tool, so "I sent it" writes a
+  MANUAL SENT event — that real `sent_at` is what the follow-up cadence (3.4)
+  will schedule from, instead of drifting off the draft time. WhatsApp stays
+  gated behind `whatsapp_enabled` until a template + credentials land. Every
+  send advances the funnel once (NOT_CONTACTED → CONTACTED) without knocking a
+  candidate who already RESPONDED back a step. New `OutreachEvent` timeline
+  table (migration `0013`, verified on a bare DB by `test_migrations.py`) keyed
+  to the job-candidate link, so `INBOUND` reply capture (3.3) reuses the same
+  spine. Endpoints: `POST /jobs/{job}/candidates/{cand}/send` and
+  `GET .../outreach` (timeline, newest first). Frontend outreach tab gets a real
+  "Send email" button (when an address exists) and an "I sent it on LinkedIn"
+  confirmation, surfacing provider errors inline. `test_email_sender.py` (Resend
+  success, unconfigured, 401, 422 unverified-domain, network error, reply-to)
+  and `test_outreach.py` (email → SENT + funnel advance; no address → 400;
+  provider refusal → FAILED event + 502; LinkedIn → MANUAL SENT; WhatsApp
+  refused while off; follow-up doesn't regress RESPONDED; unknown channel;
+  missing link → 404). 515 tests, ruff clean, pyright clean, `tsc --noEmit`
+  clean.
 - [ ] 3.3 + 3.4 — reply capture and the follow-up sequence
 - [ ] 6.1 + 6.2 — Today dashboard and Outreach nav
 

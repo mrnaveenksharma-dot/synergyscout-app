@@ -23,7 +23,7 @@ export type OutreachStatus =
   | "INTERESTED"
   | "REJECTED";
 
-export type OutreachChannel = "LINKEDIN" | "EMAIL";
+export type OutreachChannel = "LINKEDIN" | "EMAIL" | "WHATSAPP";
 
 export interface Job {
   id: string;
@@ -98,6 +98,24 @@ export interface JobCandidate extends Candidate {
   has_email: boolean;
   has_verified_email: boolean;
   has_phone: boolean;
+}
+
+// One entry in a candidate's outreach timeline for a job. EMAIL events are sent
+// automatically through Resend (provider "RESEND"); LINKEDIN/WHATSAPP are sent
+// by hand and logged as "I sent it" confirmations (provider "MANUAL").
+export interface OutreachEvent {
+  id: string;
+  channel: OutreachChannel;
+  direction: "OUTBOUND" | "INBOUND";
+  status: "DRAFT" | "SENT" | "DELIVERED" | "FAILED";
+  subject: string | null;
+  body: string | null;
+  to_address: string | null;
+  provider: string | null;
+  provider_message_id: string | null;
+  error: string | null;
+  sent_at: string | null;
+  created_at: string;
 }
 
 export interface JobFunnel {

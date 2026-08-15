@@ -91,6 +91,13 @@ class Settings(BaseSettings):
     # (common: send from careers@company.com, read replies in your own inbox).
     resend_reply_to: str | None = None
 
+    # --- WhatsApp (behind a flag until template + credentials land) ---
+    # WhatsApp first contact needs a pre-approved template and Business API
+    # credentials, which come later. Until then the tool only produces a
+    # prefilled wa.me link the user sends by hand — this flag gates any future
+    # automatic-send path so the UI can offer it without half-built plumbing.
+    whatsapp_enabled: bool = False
+
     # Embeddings
     embedding_model: str = "text-embedding-3-small"
     embedding_dim: int = 1536

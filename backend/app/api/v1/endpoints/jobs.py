@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_db
-from app.models import CandidateProfile, JobCandidate, JobDescription
+from app.models import CandidateProfile, JobCandidate, JobDescription, OutreachEvent
 from app.models.job_candidate import (
     OUTREACH_CHANNELS,
     OUTREACH_STATUSES,
@@ -22,7 +22,10 @@ from app.schemas.job import (
     JobFunnel,
     JobList,
     JobRead,
+    OutreachEventRead,
+    OutreachSendRequest,
 )
+from app.services import outreach
 from app.utils.llm import chat_json
 
 logger = logging.getLogger(__name__)
@@ -276,6 +279,67 @@ async def draft_outreach(
 
     draft = await _llm_outreach_draft(job, profile)
     return {"candidate_id": candidate_id, "message": draft}
+
+
+@router.post("/{job_id}/candidates/{candidate_id}/send")
+async def send_candidate_outreach(
+    job_id: str,
+    candidate_id: str,
+    payload: OutreachSendRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Send an email (automatic) or record a manual LinkedIn/WhatsApp send.
+
+    Email goes out through Resend and is tracked; LinkedIn and WhatsApp can't be
+    sent by any tool, so this records the user's "I sent it" confirmation, which
+    is what the follow-up cadence schedules from. Advances the candidate's
+    outreach status to CONTACTED.
+    """
+    try:
+        event = await outreach.send_outreach(
+            db,
+            job_id=job_id,
+            candidate_id=candidate_id,
+            channel=payload.channel,
+            subject=payload.subject,
+            body=payload.body,
+        )
+    except outreach.OutreachError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
+    await db.commit()
+    await db.refresh(event)
+    return OutreachEventRead.model_validate(event).model_dump()
+
+
+@router.get(
+    "/{job_id}/candidates/{candidate_id}/outreach",
+    response_model=list[OutreachEventRead],
+)
+async def get_candidate_outreach(
+    job_id: str,
+    candidate_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> list[OutreachEvent]:
+    """The outreach timeline for one candidate within a job, newest first."""
+    link = (
+        await db.execute(
+            select(JobCandidate.id).where(
+                JobCandidate.job_id == job_id,
+                JobCandidate.candidate_id == candidate_id,
+            )
+        )
+    ).scalars().first()
+    if link is None:
+        raise HTTPException(status_code=404, detail="Candidate not linked to this job")
+    rows = (
+        await db.execute(
+            select(OutreachEvent)
+            .where(OutreachEvent.job_candidate_id == link)
+            .order_by(OutreachEvent.created_at.desc())
+        )
+    ).scalars().all()
+    return list(rows)
 
 
 def _fallback_outreach(job: JobDescription, profile: CandidateProfile) -> str:

@@ -28,6 +28,7 @@ import type {
   JobCandidate,
   ModelTestResult,
   OutreachChannel,
+  OutreachEvent,
   OutreachStatus,
   PatchCandidateRequest,
   PipelineStage,
@@ -495,6 +496,52 @@ export function draftOutreachMessage(
         candidate_id: candidateId,
         message: `Hi ${name}, I came across your profile${company} while looking for ${job?.title ?? "this role"} candidates — your background looks like a strong fit. Would you be open to a quick chat about the role?`,
       };
+    },
+  );
+}
+
+// Send an email (auto) or record a manual LinkedIn/WhatsApp send. Returns the
+// resulting timeline event. In demo mode this fabricates a plausible SENT event.
+export function sendOutreach(
+  jobId: string,
+  candidateId: string,
+  payload: { channel: OutreachChannel; body: string; subject?: string | null },
+): Promise<OutreachEvent> {
+  return withMockFallback(
+    `/jobs/${jobId}/candidates/${candidateId}/send`,
+    { method: "POST", body: payload, timeoutMs: 30000 },
+    async () => {
+      await simulateDelay(600);
+      const now = new Date().toISOString();
+      return {
+        id: `mock-${Date.now()}`,
+        channel: payload.channel,
+        direction: "OUTBOUND",
+        status: "SENT",
+        subject: payload.subject ?? null,
+        body: payload.body,
+        to_address: payload.channel === "EMAIL" ? "candidate@example.com" : null,
+        provider: payload.channel === "EMAIL" ? "RESEND" : "MANUAL",
+        provider_message_id: payload.channel === "EMAIL" ? "mock-msg" : null,
+        error: null,
+        sent_at: now,
+        created_at: now,
+      };
+    },
+  );
+}
+
+// The outreach timeline for one candidate in a job, newest first.
+export function fetchOutreachEvents(
+  jobId: string,
+  candidateId: string,
+): Promise<OutreachEvent[]> {
+  return withMockFallback(
+    `/jobs/${jobId}/candidates/${candidateId}/outreach`,
+    { method: "GET" },
+    async () => {
+      await simulateDelay(200);
+      return [];
     },
   );
 }
