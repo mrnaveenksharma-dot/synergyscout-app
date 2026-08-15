@@ -8,7 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_db
-from app.models import CandidateProfile, JobCandidate, JobDescription, OutreachEvent
+from app.models import (
+    CandidateProfile,
+    JobCandidate,
+    JobDescription,
+    OutreachEnrollment,
+    OutreachEvent,
+)
 from app.models.job_candidate import (
     OUTREACH_CHANNELS,
     OUTREACH_STATUSES,
@@ -22,10 +28,13 @@ from app.schemas.job import (
     JobFunnel,
     JobList,
     JobRead,
+    OutreachEnrollmentRead,
     OutreachEventRead,
+    OutreachReplyRequest,
+    OutreachReplyResult,
     OutreachSendRequest,
 )
-from app.services import outreach
+from app.services import cadence, cadence_draft, outreach
 from app.utils.llm import chat_json
 
 logger = logging.getLogger(__name__)
@@ -340,6 +349,89 @@ async def get_candidate_outreach(
         )
     ).scalars().all()
     return list(rows)
+
+
+@router.post(
+    "/{job_id}/candidates/{candidate_id}/reply",
+    response_model=OutreachReplyResult,
+)
+async def capture_candidate_reply(
+    job_id: str,
+    candidate_id: str,
+    payload: OutreachReplyRequest,
+    db: AsyncSession = Depends(get_db),
+) -> OutreachReplyResult:
+    """Paste-the-reply box (3.3): read a candidate's reply and act on it.
+
+    The AI classifies interest, extracts notice period / salary / email / phone,
+    and drafts a response. The reply is recorded as an INBOUND event, the
+    candidate's funnel status is updated, and the follow-up cadence is stopped
+    (permanently on a clear no).
+    """
+    link = (
+        await db.execute(
+            select(JobCandidate)
+            .options(selectinload(JobCandidate.candidate))
+            .where(JobCandidate.job_id == job_id, JobCandidate.candidate_id == candidate_id)
+        )
+    ).scalars().first()
+    if link is None:
+        raise HTTPException(status_code=404, detail="Candidate not linked to this job")
+
+    job = await db.get(JobDescription, job_id)
+    analysis = await cadence_draft.analyze_reply(
+        payload.text, job=job, profile=link.candidate
+    )
+
+    event = OutreachEvent(
+        job_candidate_id=link.id,
+        channel=payload.channel.upper(),
+        direction="INBOUND",
+        status="DELIVERED",
+        body=payload.text,
+        provider="MANUAL",
+        sent_at=outreach._now(),
+        owner_id=link.owner_id,
+    )
+    db.add(event)
+
+    # A reply moves the funnel forward; only advance, never regress a later state.
+    link.outreach_status = analysis["status"]
+    await cadence.record_reply(db, link, declined=analysis["declined"])
+
+    await db.flush()
+    await db.commit()
+    await db.refresh(event)
+    return OutreachReplyResult(event=OutreachEventRead.model_validate(event), **analysis)
+
+
+@router.get(
+    "/{job_id}/candidates/{candidate_id}/enrollment",
+    response_model=OutreachEnrollmentRead | None,
+)
+async def get_candidate_enrollment(
+    job_id: str,
+    candidate_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> OutreachEnrollment | None:
+    """The candidate's follow-up cadence state for this job, or null if none."""
+    link_id = (
+        await db.execute(
+            select(JobCandidate.id).where(
+                JobCandidate.job_id == job_id,
+                JobCandidate.candidate_id == candidate_id,
+            )
+        )
+    ).scalars().first()
+    if link_id is None:
+        raise HTTPException(status_code=404, detail="Candidate not linked to this job")
+    return (
+        await db.execute(
+            select(OutreachEnrollment).where(
+                OutreachEnrollment.job_candidate_id == link_id
+            )
+        )
+    ).scalars().first()
 
 
 def _fallback_outreach(job: JobDescription, profile: CandidateProfile) -> str:

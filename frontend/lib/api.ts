@@ -28,7 +28,9 @@ import type {
   JobCandidate,
   ModelTestResult,
   OutreachChannel,
+  OutreachEnrollment,
   OutreachEvent,
+  OutreachReplyResult,
   OutreachStatus,
   PatchCandidateRequest,
   PipelineStage,
@@ -542,6 +544,68 @@ export function fetchOutreachEvents(
     async () => {
       await simulateDelay(200);
       return [];
+    },
+  );
+}
+
+// Paste a candidate's reply; the AI classifies it, extracts facts, and drafts
+// a response. Records an INBOUND event and stops the follow-up cadence.
+export function captureReply(
+  jobId: string,
+  candidateId: string,
+  payload: { text: string; channel?: OutreachChannel },
+): Promise<OutreachReplyResult> {
+  return withMockFallback(
+    `/jobs/${jobId}/candidates/${candidateId}/reply`,
+    { method: "POST", body: payload, timeoutMs: 30000 },
+    async () => {
+      await simulateDelay(500);
+      const now = new Date().toISOString();
+      const low = payload.text.toLowerCase();
+      const declined = ["not interested", "no thanks", "remove me"].some((p) =>
+        low.includes(p),
+      );
+      return {
+        status: declined ? "REJECTED" : "RESPONDED",
+        declined,
+        notice_period: null,
+        salary_expectation: null,
+        email: null,
+        phone: null,
+        summary: "",
+        suggested_reply: declined
+          ? ""
+          : "Thanks for getting back to me — when works for a quick chat?",
+        event: {
+          id: `mock-${Date.now()}`,
+          channel: payload.channel ?? "EMAIL",
+          direction: "INBOUND",
+          status: "DELIVERED",
+          subject: null,
+          body: payload.text,
+          to_address: null,
+          provider: "MANUAL",
+          provider_message_id: null,
+          error: null,
+          sent_at: now,
+          created_at: now,
+        },
+      };
+    },
+  );
+}
+
+// The candidate's follow-up cadence state for this job, or null if not enrolled.
+export function fetchEnrollment(
+  jobId: string,
+  candidateId: string,
+): Promise<OutreachEnrollment | null> {
+  return withMockFallback(
+    `/jobs/${jobId}/candidates/${candidateId}/enrollment`,
+    { method: "GET" },
+    async () => {
+      await simulateDelay(150);
+      return null;
     },
   );
 }

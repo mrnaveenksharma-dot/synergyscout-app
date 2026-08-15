@@ -80,3 +80,37 @@ class OutreachEventRead(BaseModel):
     sent_at: datetime | None
     created_at: datetime
 
+
+class OutreachReplyRequest(BaseModel):
+    """Paste what the candidate wrote back; the AI reads it (3.3)."""
+
+    text: str = Field(..., min_length=1, description="The candidate's reply, pasted verbatim")
+    channel: str = Field(default="EMAIL", description="EMAIL | LINKEDIN | WHATSAPP")
+
+
+class OutreachReplyResult(BaseModel):
+    """What the AI made of a pasted reply, plus the recorded inbound event."""
+
+    status: str
+    declined: bool
+    notice_period: str | None
+    salary_expectation: str | None
+    email: str | None
+    phone: str | None
+    summary: str
+    suggested_reply: str
+    event: OutreachEventRead
+
+
+class OutreachEnrollmentRead(BaseModel):
+    """A candidate's position in the follow-up cadence for a job."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    state: str
+    step_index: int
+    next_send_at: datetime | None
+    channel: str
+    stop_reason: str | None
+

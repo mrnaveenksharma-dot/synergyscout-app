@@ -165,6 +165,7 @@ async def _send_email(
     )
     session.add(event)
     _mark_contacted(link, "EMAIL")
+    await _enroll(session, link, channel="EMAIL", sent_at=event.sent_at)
     await session.flush()
     return event
 
@@ -192,8 +193,26 @@ async def _log_manual(
     )
     session.add(event)
     _mark_contacted(link, channel)
+    await _enroll(session, link, channel=channel, sent_at=event.sent_at)
     await session.flush()
     return event
+
+
+async def _enroll(
+    session: AsyncSession, link: JobCandidate, *, channel: str, sent_at
+) -> None:
+    """Advance the follow-up cadence after a real send.
+
+    Imported lazily to avoid a cycle: cadence.process_due re-enters
+    send_outreach for auto email follow-ups. A cadence failure must never sink
+    the send itself, so it is logged and swallowed — the message still went out.
+    """
+    from app.services import cadence
+
+    try:
+        await cadence.record_send(session, link, channel=channel, sent_at=sent_at)
+    except Exception:  # cadence is best-effort next to the send itself
+        logger.exception("failed to enroll link %s in follow-up cadence", link.id)
 
 
 def _mark_contacted(link: JobCandidate, channel: str) -> None:

@@ -817,7 +817,36 @@ Updated as work lands. Each line names the commit so the code is findable.
   refused while off; follow-up doesn't regress RESPONDED; unknown channel;
   missing link → 404). 515 tests, ruff clean, pyright clean, `tsc --noEmit`
   clean.
-- [ ] 3.3 + 3.4 — reply capture and the follow-up sequence
+- [x] **3.3 + 3.4 — reply capture and the follow-up sequence.** The opener was
+  never the point; disciplined follow-up is. A candidate is now *enrolled* in a
+  follow-up cadence the moment a real message goes out (email or a confirmed
+  manual LinkedIn send), tracked by one `OutreachEnrollment` row per
+  job-candidate link (migration `0014`, verified on a bare DB by
+  `test_migrations.py`). The schedule is anchored to the real `sent_at` of the
+  previous message, never the draft time, so it can't drift: three follow-ups at
+  +3 days / +1 week / +2 weeks (`FOLLOWUP_DELAYS_HOURS`, tunable). Stop rules
+  matter more than the copy and live in `cadence.py`: any reply stops it, a "no"
+  stops it *permanently* (a late manual send can't revive a declined thread),
+  never more than three follow-ups, and a new opener for the same person
+  supersedes their other live cadence so two jobs never chase one candidate.
+  Channel switch beats repetition — after two silent LinkedIn attempts a due step
+  moves to a verified email if one exists; if there's no email it pauses and
+  surfaces as a task rather than silently retrying. A Celery Beat tick
+  (`app/tasks/cadence.py`, every `CADENCE_TICK_SECONDS`) claims due enrollments
+  with `SELECT ... FOR UPDATE SKIP LOCKED` and auto-sends the email steps.
+  Reply capture (3.3): a paste-the-reply box on the outreach tab sends the text
+  to the AI (`cadence_draft.py`), which classifies interest, extracts notice
+  period / salary / email / phone, and drafts a response; the reply is recorded
+  as an `INBOUND` event on the same timeline, the funnel status updates, and the
+  cadence stops. Everything degrades without an LLM (keyword read of the reply,
+  per-step template follow-ups). Endpoints: `POST .../reply` and
+  `GET .../enrollment`. Frontend shows a follow-up status chip per candidate and
+  the reply box with the extracted facts and suggested reply. `test_cadence.py`
+  (enroll on opener, reschedule from send time, complete after three, reply
+  stops, decline is permanent, supersede across jobs, claim-due window, LinkedIn
+  → email switch, pause when no email) and `test_cadence_draft.py` (LLM extract,
+  decline forces REJECTED, fallback hard-no + neutral, per-step drafts). 531
+  tests, ruff clean, pyright clean, `tsc --noEmit` clean.
 - [ ] 6.1 + 6.2 — Today dashboard and Outreach nav
 
 ---

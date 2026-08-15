@@ -98,6 +98,22 @@ class Settings(BaseSettings):
     # automatic-send path so the UI can offer it without half-built plumbing.
     whatsapp_enabled: bool = False
 
+    # --- Follow-up cadence (3.4) ---
+    # Three follow-ups after the opener — that's where reply rates flatten. Each
+    # delay is measured in hours from the previous send, anchored to the real
+    # sent_at (never the draft time), so the whole sequence can't drift. Defaults:
+    # +3 days, +1 week, +2 weeks. Tune per market without touching code.
+    followup_delays_hours: str = "72,168,336"
+    # Hard ceiling on follow-ups, independent of the delay list length — a guard
+    # so a mis-set delay string can never chase someone more than intended.
+    followup_max_steps: int = 3
+    # After this many silent LinkedIn attempts, switch to email if a verified
+    # address exists (LinkedIn is the door-opener; email carries the rest).
+    followup_switch_to_email_after: int = 2
+    # How often the Celery Beat cadence tick runs (seconds). Only bounds how late
+    # a follow-up can fire; the real schedule lives in the enrollment rows.
+    cadence_tick_seconds: int = 300
+
     # Embeddings
     embedding_model: str = "text-embedding-3-small"
     embedding_dim: int = 1536

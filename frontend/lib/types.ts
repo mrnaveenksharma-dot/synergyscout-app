@@ -118,6 +118,27 @@ export interface OutreachEvent {
   created_at: string;
 }
 
+export interface OutreachEnrollment {
+  id: string;
+  state: "ACTIVE" | "PAUSED" | "STOPPED" | "COMPLETED";
+  step_index: number;
+  next_send_at: string | null;
+  channel: OutreachChannel;
+  stop_reason: string | null;
+}
+
+export interface OutreachReplyResult {
+  status: string;
+  declined: boolean;
+  notice_period: string | null;
+  salary_expectation: string | null;
+  email: string | null;
+  phone: string | null;
+  summary: string;
+  suggested_reply: string;
+  event: OutreachEvent;
+}
+
 export interface JobFunnel {
   job_id: string;
   job_title: string;
