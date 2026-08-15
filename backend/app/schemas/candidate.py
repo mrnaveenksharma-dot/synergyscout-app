@@ -64,6 +64,11 @@ class JobCandidateRead(CandidateRead):
     outreach_channel: str | None = None
     outreach_message: str | None = None
     shortlist_note: str | None = None
+    # How this candidate entered the job. "INTERNAL_POOL" means they were recycled
+    # from the Talent Lake (already found on a previous run) rather than freshly
+    # discovered — the UI marks them so a recruiter never mistakes a recycled
+    # profile for a new find (4.1).
+    source_channel: str = "UNKNOWN"
     has_email: bool = False
     has_verified_email: bool = False
     has_phone: bool = False

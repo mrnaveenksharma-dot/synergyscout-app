@@ -91,6 +91,10 @@ export interface JobCandidate extends Candidate {
   outreach_channel: OutreachChannel | null;
   outreach_message: string | null;
   shortlist_note: string | null;
+  // How the candidate entered the job. "INTERNAL_POOL" means they were recycled
+  // from candidates already found on a previous run, rather than freshly
+  // discovered — shown with a badge so recycled profiles aren't mistaken for new.
+  source_channel: string;
   has_email: boolean;
   has_verified_email: boolean;
   has_phone: boolean;

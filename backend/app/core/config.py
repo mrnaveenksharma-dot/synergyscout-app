@@ -129,8 +129,7 @@ class Settings(BaseSettings):
     # embedding were all paid for.
     prescreen_location_filter: bool = True
 
-    linkedin_min_target: int = 20  # LinkedIn candidates needed before fallback kicks in
-    # The parser is instructed to produce exactly 8 queries and is billed for all
+    linkedin_min_target: int = 20  # LinkedIn candidates needed before fallback kicks in    # The parser is instructed to produce exactly 8 queries and is billed for all
     # 8 whether they run or not. This was 5, so three paid-for queries were
     # thrown away every run — and it took the first five, not the best five.
     linkedin_xray_queries: int = 8  # how many Boolean queries run on LinkedIn scope
@@ -145,6 +144,25 @@ class Settings(BaseSettings):
     # across concurrent tasks). 8 keeps provider rate limits comfortable while
     # cutting a run's wall-clock roughly to a fraction of the serial time.
     pipeline_concurrency: int = 8
+
+    # --- Internal pool search (4.1) ---
+    # Before any paid discovery, the pipeline vector-searches candidates it has
+    # already found and profiled for free (their embeddings are stored). A hit is
+    # kept only if its stored fit-relevant embedding is genuinely semantic and its
+    # fit score against *this* job clears the floor.
+    internal_pool_enabled: bool = True
+    # How many stored candidates to pull as internal candidates for a run. Capped
+    # so a large pool can't flood a single job with recycled profiles.
+    internal_pool_max: int = 40
+    # A stored candidate must score at least this against the current job to be
+    # attached from the pool. Higher than 0 because recycling a weak match wastes
+    # a slot that fresh discovery could fill better.
+    internal_pool_min_fit: float = 55.0
+    # The floor of fresh external discovery per run, regardless of how many people
+    # the internal pool supplied. Without it a mature pool would satisfy every
+    # target from cache, the pool would stop growing, and quality would plateau.
+    # Expressed as a fraction of ``linkedin_min_target``.
+    internal_pool_external_floor: float = 0.5
 
     # CORS
     cors_origins: list[str] = ["http://localhost:3000"]

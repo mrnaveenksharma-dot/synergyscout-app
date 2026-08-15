@@ -719,7 +719,49 @@ Updated as work lands. Each line names the commit so the code is findable.
   and non-semantic rows are never ranked) and an assertion added to the migration
   test that `0011` creates a partial HNSW index. 480 tests, ruff clean, pyright
   clean, `tsc --noEmit` clean.
-- [ ] 4.1 — search the internal pool before spending API calls
+- [x] **4.1 — search the internal pool before spending API calls.**
+
+  Until now the Talent Lake was write-only. Every run started external
+  discovery from scratch — a paid SERP query, a paid profile fetch, a contact
+  waterfall, an LLM summary and an embedding — even for people already stored
+  with a complete profile and a real embedding from a previous run. The same
+  candidate could be rediscovered and paid for on every job. This adds a Phase 0
+  stage that reads the pool first.
+
+  **How it works.** Before any external call, `_source_internal_pool` embeds the
+  job's skill matrix once (reusing the cached JD vector when the fingerprint
+  matches, so it usually costs nothing), then ranks the stored candidates by
+  cosine distance to it — entirely in PostgreSQL, using the new HNSW index from
+  2.1. Only genuinely semantic rows are considered (the D6 flag), and anyone
+  already linked to this job from a previous run is excluded. Each hit is
+  re-scored against *this* job with its stored embedding — no API cost — and
+  those clearing the fit floor are attached as `JobCandidate` rows tagged
+  `source_channel="INTERNAL_POOL"`. The UI shows a violet "From pool" badge so a
+  recruiter can see which candidates were recycled versus freshly found.
+
+  **The external target then shrinks.** `_external_target` subtracts the internal
+  yield from `linkedin_min_target`: a run that already has 12 good people from
+  the pool asks the external providers for 8 more, not 20. But a floor
+  (`internal_pool_external_floor`, default 50% of the base target) is always
+  kept, so even a mature pool can't drive fresh discovery to zero — the pool
+  still needs new blood to keep growing. Finally, `_profile_candidates` drops any
+  discovered record whose identity key was already attached from the pool, so a
+  person found for free is never then rediscovered and paid for.
+
+  **A deliberate limit.** When the JD embedding is only the offline hash fallback
+  (no embedding API configured), the stage returns nothing and the run discovers
+  externally as before — cosine ranking over hash vectors would be noise, and
+  recycling at random is worse than not recycling. Keyword-only pool search is
+  deferred.
+
+  Four new tuning settings (`internal_pool_enabled`, `internal_pool_max`,
+  `internal_pool_min_fit`, `internal_pool_external_floor`) in `config.py`, `.env`
+  and `.env.example`. New `tests/test_internal_pool.py` (6 — a fitting pooled
+  candidate is attached for free and tagged INTERNAL_POOL, non-semantic rows are
+  ignored, a low-fit pooled candidate is rejected, the disabled flag is a no-op,
+  the external target drops by the pool yield but never below the floor, and a
+  pooled candidate is not re-profiled). 486 tests, ruff clean, pyright clean,
+  `tsc --noEmit` clean.
 - [ ] 4.10a — seen-URL ledger, run records, stale-run reaper
 - [ ] 3.1 + 3.2 — channel reality and real sending
 - [ ] 3.3 + 3.4 — reply capture and the follow-up sequence

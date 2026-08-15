@@ -7,6 +7,7 @@ import {
   Linkedin,
   Mail,
   Phone,
+  RefreshCw,
   ShieldCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -26,6 +27,17 @@ interface JobCandidateCardProps {
 
 function channelChips(c: JobCandidate) {
   const chips: React.ReactNode[] = [];
+  if (c.source_channel === "INTERNAL_POOL") {
+    chips.push(
+      <span
+        key="pool"
+        title="Recycled from your talent pool — found on an earlier run, no new search cost"
+        className="inline-flex items-center gap-1 rounded border border-violet-200 bg-violet-50 px-1 py-px text-[10px] font-medium text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-400"
+      >
+        <RefreshCw className="h-2.5 w-2.5" /> From pool
+      </span>,
+    );
+  }
   if (c.linkedin_url) {
     chips.push(
       <span

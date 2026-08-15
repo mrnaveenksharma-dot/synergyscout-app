@@ -134,6 +134,7 @@ def _candidate_link_dict(profile: CandidateProfile, link: JobCandidate) -> dict:
         "outreach_channel": link.outreach_channel,
         "outreach_message": link.outreach_message,
         "shortlist_note": link.shortlist_note,
+        "source_channel": link.source_channel,
         "has_email": has_email,
         "has_verified_email": has_verified_email,
         "has_phone": has_phone,

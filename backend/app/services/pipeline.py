@@ -59,6 +59,26 @@ def _company_domain(candidate: dict[str, Any]) -> str | None:
     return f"{company}.com"
 
 
+def _record_key(record: dict[str, Any]) -> str | None:
+    """The identity key for a discovery record, matching how the pool attaches.
+
+    Mirrors `_dedupe_records` / `dedupe_keys`: a LinkedIn slug, else a GitHub
+    username, else the canonical URL — so a record can be checked against the set
+    of dedupe keys the internal-pool stage already linked.
+    """
+    url = record.get("url")
+    canonical = canonical_url(url)
+    if not canonical:
+        return None
+    slug = linkedin_slug(canonical)
+    if slug:
+        return f"li:{slug}"
+    user = github_username(canonical)
+    if user:
+        return f"gh:{user}"
+    return canonical
+
+
 def _has_identity(candidate_obj: dict[str, Any]) -> bool:
     """True when there is enough here to be a person rather than a failed fetch.
 
@@ -134,12 +154,21 @@ class Pipeline:
             # 2. Discover candidates
             job.status = "SOURCING"
             await self._set_progress(job, 15)
-            urls = await self._discover_candidates(parsed)
+
+            # 2a. Internal pool first (4.1). Attach candidates already found and
+            # profiled for free before spending anything on external discovery,
+            # and lower the external target by what the pool supplied — but never
+            # below the floor, so the pool keeps growing.
+            pooled_keys, internal_count = await self._source_internal_pool(job, parsed)
+            external_target = self._external_target(internal_count)
+
+            urls = await self._discover_candidates(parsed, min_target=external_target)
             await self._set_progress(job, 35)
 
-            # 3-6. Profile each candidate
+            # 3-6. Profile each candidate — skipping anyone the internal pool
+            # already attached, so we don't pay to rediscover them.
             self._fetch_failures = 0
-            await self._profile_candidates(job, parsed, urls)
+            await self._profile_candidates(job, parsed, urls, exclude_keys=pooled_keys)
             if self._fetch_failures:
                 logger.info(
                     "job %s: %d of %d discovered profiles produced no data and were skipped",
@@ -201,15 +230,120 @@ class Pipeline:
         except Exception:
             logger.exception("could not record failure for job %s at all", job_id)
 
-    async def _discover_candidates(self, parsed: jd_parser.ParsedJob) -> list[dict[str, Any]]:
+    async def _source_internal_pool(
+        self, job: JobDescription, parsed: jd_parser.ParsedJob
+    ) -> tuple[set[str], int]:
+        """Attach already-known, already-profiled candidates for free (4.1).
+
+        The Talent Lake used to be write-only: every run rediscovered — and paid
+        again for — people already sitting in the database with a complete profile
+        and embedding. This reads it first. The job's skill matrix is embedded
+        once (reusing the cached vector when the fingerprint matches), the stored
+        candidates are ranked by cosine distance to it entirely in the database,
+        and each hit is re-scored against *this* job with the stored embedding, at
+        no API cost. Qualifying candidates are linked with
+        ``source_channel="INTERNAL_POOL"`` so the UI can show they were recycled
+        rather than freshly found.
+
+        Returns ``(dedupe_keys_attached, count)`` so the caller can lower the
+        external target and skip re-profiling these same people. When the internal
+        pool is disabled, or the query embedding is only the hash fallback (so
+        cosine ranking would be noise), returns ``(set(), 0)``.
+        """
+        if not settings.internal_pool_enabled:
+            return set(), 0
+
+        skills_text = " ".join(s for g in parsed.skills.values() for s in g)
+        if not skills_text.strip():
+            return set(), 0
+        jd_embedding, jd_semantic = await self._jd_embedding(job, skills_text)
+        if not jd_semantic:
+            # Without a real JD embedding, cosine ranking over the pool is noise;
+            # a fresh run should just discover externally rather than recycle at
+            # random. (Keyword-only pool search is deferred — see 4.1 notes.)
+            return set(), 0
+
+        # Rank stored candidates by similarity, semantic rows only (D6 / 2.1),
+        # filtered before the limit (2.4). Exclude anyone already linked to this
+        # job from a previous run.
+        already_linked = select(JobCandidate.candidate_id).where(
+            JobCandidate.job_id == job.id
+        )
+        stmt = (
+            select(CandidateProfile)
+            .where(CandidateProfile.embedding_is_semantic.is_(True))
+            .where(CandidateProfile.id.not_in(already_linked))
+            .order_by(CandidateProfile.embedding.cosine_distance(jd_embedding))
+            .limit(settings.internal_pool_max)
+        )
+        candidates = (await self.session.execute(stmt)).scalars().all()
+
+        attached: set[str] = set()
+        for profile in candidates:
+            if not matches_location(profile.location, parsed.location_constraints):
+                continue
+            embedding = list(profile.embedding) if profile.embedding is not None else []
+            fit = scorer.compute_fit_score_semantic(
+                parsed.skills,
+                scorer.build_candidate_text(
+                    {
+                        "full_name": profile.full_name,
+                        "headline": profile.headline,
+                        "current_company": profile.current_company,
+                        "raw_bio": profile.raw_bio,
+                        "linkedin_profile": (profile.raw_data or {}).get(
+                            "linkedin_profile", {}
+                        ),
+                    }
+                ),
+                jd_embedding,
+                embedding,
+                semantic=True,
+                required_seniority=parsed.seniority,
+                required_years=parsed.years_experience,
+            )
+            if fit < settings.internal_pool_min_fit:
+                continue
+            await self._link_job(job, profile, "INTERNAL_POOL", fit)
+            if profile.dedupe_key:
+                attached.add(profile.dedupe_key)
+
+        if attached:
+            logger.info(
+                "internal pool: %d candidates attached for free (of %d ranked)",
+                len(attached),
+                len(candidates),
+            )
+        await self.session.flush()
+        return attached, len(attached)
+
+    def _external_target(self, internal_count: int) -> int:
+        """How many LinkedIn candidates external discovery should still aim for.
+
+        ``linkedin_min_target`` is the target for the *job*, not for the SERP: a
+        run that already has 12 good people from the pool needs the external
+        providers to find 8 more, not 20. But a floor
+        (``internal_pool_external_floor`` of the base target) is always kept, so a
+        mature pool can never drive fresh discovery to zero and stall the pool's
+        own growth.
+        """
+        base = settings.linkedin_min_target
+        floor = int(base * settings.internal_pool_external_floor)
+        return max(base - internal_count, floor)
+
+    async def _discover_candidates(
+        self, parsed: jd_parser.ParsedJob, *, min_target: int | None = None
+    ) -> list[dict[str, Any]]:
         """LinkedIn-first discovery with GitHub/open-web fallback.
 
         Phase 1 — LinkedIn primary: LinkedIn-scoped X-Ray queries + people-data
         providers (Apollo/PDL/Coresignal) that return LinkedIn-sourced profiles.
-        Phase 2 — Fallback: only if LinkedIn yields fewer than
-        ``settings.linkedin_min_target`` unique candidates, add GitHub search and
-        open-web X-Ray results to top up the pool.
+        Phase 2 — Fallback: only if LinkedIn yields fewer than ``min_target``
+        unique candidates, add GitHub search and open-web X-Ray results to top up
+        the pool. ``min_target`` defaults to ``settings.linkedin_min_target`` but
+        is lowered by the internal-pool yield (4.1).
         """
+        target = settings.linkedin_min_target if min_target is None else min_target
         skills = [s for group in parsed.skills.values() for s in group]
         if not skills:
             skills = parsed.keywords
@@ -224,11 +358,11 @@ class Pipeline:
             scope="linkedin",
             limit=settings.linkedin_xray_queries,
         )
-        if len(linkedin_xray) < settings.linkedin_min_target and parsed.xray_queries_tier2:
+        if len(linkedin_xray) < target and parsed.xray_queries_tier2:
             logger.info(
                 "discovery: Tier-1 LinkedIn short (%d < %d) — running Tier-2 catch-all",
                 len(linkedin_xray),
-                settings.linkedin_min_target,
+                target,
             )
             tier2 = await xray.run_xray_queries(
                 parsed.xray_queries_tier2,
@@ -285,16 +419,16 @@ class Pipeline:
         people_results = people_results[: settings.people_max_results]
 
         linkedin_records = self._dedupe_records([*linkedin_xray, *people_results])
-        logger.info("discovery: %d LinkedIn candidates (target %d)", len(linkedin_records), settings.linkedin_min_target)
+        logger.info("discovery: %d LinkedIn candidates (target %d)", len(linkedin_records), target)
 
         # --- Phase 2: Fallback only when LinkedIn comes up short ---
         fallback_records: list[dict[str, Any]] = []
-        if len(linkedin_records) < settings.linkedin_min_target:
-            shortfall = settings.linkedin_min_target - len(linkedin_records)
+        if len(linkedin_records) < target:
+            shortfall = target - len(linkedin_records)
             logger.info(
                 "discovery: LinkedIn under target (%d < %d) — topping up from GitHub + open web",
                 len(linkedin_records),
-                settings.linkedin_min_target,
+                target,
             )
 
             gh_results: list[dict[str, Any]] = []
@@ -400,7 +534,15 @@ class Pipeline:
         job: JobDescription,
         parsed: jd_parser.ParsedJob,
         records: list[dict[str, Any]],
+        *,
+        exclude_keys: set[str] | None = None,
     ) -> None:
+        # Drop anyone the internal-pool stage already attached (4.1), so a person
+        # found for free is not then rediscovered and paid for. Records are keyed
+        # the same way the pool attaches them — LinkedIn slug / GitHub username /
+        # canonical URL — via `_dedupe_records`, which already ran on `records`.
+        if exclude_keys:
+            records = [r for r in records if _record_key(r) not in exclude_keys]
         skills_text = " ".join(s for g in parsed.skills.values() for s in g)
         # JD-side embedding — computed once and stored on the job row (C4). The
         # skill matrix does not change between runs of the same job, so rebuilding
