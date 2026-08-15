@@ -241,7 +241,9 @@ def test_a_forged_cookie_is_rejected(configured_client):
 
 
 def test_expired_cookie_is_rejected(configured_client):
-    expired = issue_session_token(auth_module.current_password_hash(), ttl_seconds=-1)
+    password_hash = auth_module.current_password_hash()
+    assert password_hash is not None  # the fixture has already set a password
+    expired = issue_session_token(password_hash, ttl_seconds=-1)
     configured_client.cookies.set(SESSION_COOKIE, expired)
     assert configured_client.get(f"{PREFIX}/settings").status_code == 401
 

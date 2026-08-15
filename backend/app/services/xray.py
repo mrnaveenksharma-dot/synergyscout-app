@@ -15,6 +15,7 @@ import logging
 from typing import Any
 
 from app.core.config import get_settings
+from app.core.urls import canonical_url
 from app.services.providers import serp_search
 
 logger = logging.getLogger(__name__)
@@ -63,16 +64,51 @@ async def run_xray_queries(
     scope: str = "linkedin",
     limit: int = 5,
 ) -> list[dict[str, Any]]:
-    """Run multiple X-Ray queries and deduplicate the URLs."""
+    """Run multiple X-Ray queries and deduplicate the URLs.
+
+    Deduping happens on the canonical URL, not the raw string: the same profile
+    comes back from two queries as `/in/jane-doe` and `/in/jane-doe/`, and every
+    duplicate that survives this loop costs a profile fetch further down.
+
+    Per-query yield is logged (A2). The builder generates eight queries in a
+    deliberate order — the precision query first, the recall bets last — and this
+    used to run the first five and silently discard the rest. It took the *first*
+    five rather than the best five, and there was no way to tell the difference
+    because nothing recorded what any individual query returned. `new` (URLs this
+    query contributed that no earlier query had) is the number that matters: a
+    query returning 40 results of which 0 are new is a paid request that bought
+    nothing, and that is the signal 4.8's adaptive budget will need.
+    """
     seen: set[str] = set()
     aggregated: list[dict[str, Any]] = []
-    for query in queries[:limit]:
-        for result in await xray_search(query, scope=scope):
-            if result["url"] in seen:
+    for position, query in enumerate(queries[:limit], start=1):
+        results = await xray_search(query, scope=scope)
+        new = 0
+        for result in results:
+            canonical = canonical_url(result.get("url"))
+            if not canonical or canonical in seen:
                 continue
-            seen.add(result["url"])
+            seen.add(canonical)
+            result["url"] = canonical
             result["query"] = query
+            result["query_position"] = position
             result["scope"] = scope
             aggregated.append(result)
-    logger.info("xray[%s]: %d unique URLs from %d queries", scope, len(aggregated), len(queries))
+            new += 1
+        logger.info(
+            "xray[%s] query %d/%d: %d results, %d new — %s",
+            scope,
+            position,
+            min(len(queries), limit),
+            len(results),
+            new,
+            query[:120],
+        )
+    logger.info(
+        "xray[%s]: %d unique URLs from %d of %d queries",
+        scope,
+        len(aggregated),
+        min(len(queries), limit),
+        len(queries),
+    )
     return aggregated

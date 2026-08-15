@@ -41,13 +41,15 @@ const sourceBadge: Record<Contact["source_method"], "slate" | "purple" | "blue">
   {
     REGEX: "slate",
     GITHUB_COMMIT: "purple",
+    HUNTER_FINDER: "blue",
     HUNTER_PATTERN: "blue",
   };
 
 const sourceLabel: Record<Contact["source_method"], string> = {
-  REGEX: "Regex",
+  REGEX: "On their profile",
   GITHUB_COMMIT: "GitHub commit",
-  HUNTER_PATTERN: "Hunter pattern",
+  HUNTER_FINDER: "Hunter lookup",
+  HUNTER_PATTERN: "Pattern guess",
 };
 
 const statusTone: Record<string, "slate" | "emerald" | "red"> = {

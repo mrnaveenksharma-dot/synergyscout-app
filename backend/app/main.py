@@ -43,6 +43,18 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("failed to load runtime settings — continuing with .env defaults")
 
+    # Any job still marked as running was orphaned by whatever stopped the last
+    # process — most often the restart that led here. Left alone it shows as
+    # in-progress forever on the dashboard and cannot be re-run.
+    try:
+        from app.core.database import SessionLocal
+        from app.services.job_state import reap_stale_jobs
+
+        async with SessionLocal() as session:
+            await reap_stale_jobs(session)
+    except Exception:
+        logger.exception("could not reap abandoned sourcing runs")
+
     # Say out loud which of the three states the API is in. An unclaimed or
     # auth-disabled instance is fine on a laptop and dangerous on a host, and the
     # only way anyone notices is if it is in the log they already read.
@@ -62,6 +74,11 @@ async def lifespan(app: FastAPI):
         logger.info("authentication active")
 
     yield
+    # Close the pooled httpx clients (C1) before the loop goes away, then the DB
+    # engine. Order matters: the clients live on this loop.
+    from app.core.http import aclose_all
+
+    await aclose_all()
     await engine.dispose()
 
 

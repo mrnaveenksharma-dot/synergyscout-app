@@ -25,7 +25,7 @@ class ContactInfo(Base):
     phone: Mapped[str | None] = mapped_column(String(50))
     source_method: Mapped[str] = mapped_column(
         String(50)
-    )  # REGEX | GITHUB_COMMIT | HUNTER_PATTERN | MOSINT | PREMIUM
+    )  # REGEX | GITHUB_COMMIT | HUNTER_FINDER | HUNTER_PATTERN | MOSINT | PREMIUM
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     confidence_score: Mapped[float] = mapped_column(Float, default=0.0)
     gravatar_avatar_url: Mapped[str | None] = mapped_column(String(500))

@@ -315,6 +315,7 @@ export function fetchSourcingStatus(jobId: string): Promise<SourcingStatus> {
           progress: next,
           candidates_found: Math.min(target, Math.round((next / 100) * target)),
           error_message: null,
+          stalled: false,
         };
         if (next >= 100) {
           status.status = "COMPLETE";
@@ -337,6 +338,7 @@ export function fetchSourcingStatus(jobId: string): Promise<SourcingStatus> {
           progress: 100,
           candidates_found: job?.candidate_count ?? target,
           error_message: null,
+          stalled: false,
         };
       }
       return {
@@ -345,6 +347,7 @@ export function fetchSourcingStatus(jobId: string): Promise<SourcingStatus> {
         progress: 0,
         candidates_found: 0,
         error_message: null,
+        stalled: false,
       };
     },
   );
@@ -574,7 +577,12 @@ export interface RuntimeSecrets {
 
 export interface RuntimeSettings {
   secrets: RuntimeSecrets;
-  plain: { openai_base_url: string; openai_chat_model: string };
+  plain: {
+    openai_base_url: string;
+    openai_chat_model: string;
+    resend_from_email: string;
+    resend_reply_to: string;
+  };
 }
 
 export function fetchRuntimeSettings(): Promise<RuntimeSettings> {

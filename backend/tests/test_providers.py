@@ -1,5 +1,7 @@
 """Tests for the provider federation (quota + verification routing)."""
 
+import json
+
 import pytest
 import respx
 from httpx import Response
@@ -32,6 +34,18 @@ def _clean_keys():
     yield
 
 
+@pytest.fixture(autouse=True)
+def _sandbox_quota_file(tmp_path, monkeypatch):
+    """Keep quota writes off the real file.
+
+    A successful provider call consumes a credit, and `QuotaStore.consume` saves to
+    `~/.synergyscout/provider_quota.json` — the record of the user's actual
+    remaining allowance. conftest clears the in-memory counters but not the path.
+    """
+    monkeypatch.setattr(providers._store, "path", tmp_path / "quota.json")
+    yield
+
+
 def _set_keys(**kw):
     from app.core.config import get_settings
 
@@ -44,7 +58,7 @@ def _set_keys(**kw):
 
 def test_quota_summary_shape():
     summary = providers.quota_summary()
-    assert set(summary.keys()) == {"PEOPLE", "VERIFY", "SERP"}
+    assert set(summary.keys()) == {"PEOPLE", "FIND", "VERIFY", "SERP"}
     assert all(p["enabled"] is False for group in summary.values() for p in group)
 
 
@@ -107,6 +121,84 @@ async def test_exa_serp_uses_include_domains(respx_mock):
     assert sent.find("AND") == -1
 
 
+# --------------------------------------------------------------------------
+# A3 — one Exa call per profile, not two.
+#
+# Exa's `/search` returns page contents alongside the results for the same
+# credit. The pipeline asked for results without contents, truncated the text it
+# got anyway to a 300-char snippet, and then called `/contents` for the very same
+# LinkedIn URL to fetch the profile — two billed calls to read one person once.
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_exa_search_asks_for_the_page_text(respx_mock):
+    _set_keys(exa_api_key="exa-key")
+    respx.post("https://api.exa.ai/search").mock(
+        return_value=Response(
+            200,
+            json={
+                "results": [
+                    {"url": "https://linkedin.com/in/janedoe", "title": "Jane", "text": "hi"}
+                ]
+            },
+        )
+    )
+    await providers.serp_search("python engineer site:linkedin.com/in/")
+    sent = json.loads(respx.calls.last.request.content.decode())
+    assert sent["contents"]["text"]["maxCharacters"] == providers.EXA_SEARCH_TEXT_CHARS
+
+
+@pytest.mark.asyncio
+async def test_exa_search_keeps_the_full_text_beside_the_snippet(respx_mock):
+    """The snippet stays 300 characters — that is what the pre-screen reads and
+    it must not balloon. The full text rides along under its own key so the
+    fetcher can skip its own paid call.
+    """
+    _set_keys(exa_api_key="exa-key")
+    long_text = "Backend engineer. " + ("Python FastAPI. " * 200)
+    respx.post("https://api.exa.ai/search").mock(
+        return_value=Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "url": "https://linkedin.com/in/janedoe",
+                        "title": "Jane Doe",
+                        "text": long_text,
+                    }
+                ]
+            },
+        )
+    )
+    results = await providers.serp_search("python site:linkedin.com/in/")
+    assert len(results[0]["snippet"]) == 300
+    assert results[0]["full_text"] == long_text
+    assert results[0]["text_source"] == "EXA_SEARCH"
+
+
+@pytest.mark.asyncio
+async def test_a_result_with_no_text_carries_no_full_text_key(respx_mock):
+    """Absence has to be distinguishable from an empty string: the fetcher keys
+    its skip-the-fetch decision off this, and an empty `full_text` would make it
+    skip the fetch and build a candidate from nothing — which is exactly the E7
+    failure this codebase already paid for once.
+    """
+    _set_keys(exa_api_key="exa-key")
+    respx.post("https://api.exa.ai/search").mock(
+        return_value=Response(
+            200,
+            json={
+                "results": [
+                    {"url": "https://linkedin.com/in/janedoe", "title": "Jane", "text": "   "}
+                ]
+            },
+        )
+    )
+    results = await providers.serp_search("python site:linkedin.com/in/")
+    assert "full_text" not in results[0]
+
+
 @pytest.mark.asyncio
 async def test_apollo_verify_failover_to_second_provider(respx_mock):
     """Hunter fails/empty -> falls through to the next configured verifier."""
@@ -160,3 +252,102 @@ async def test_apollo_people_search_parses_candidates(respx_mock):
     assert results[0]["full_name"] == "Jane Doe"
     assert results[0]["emails_found"] == ["jane@acme.com"]
     assert results[0]["source"] == "APOLLO"
+
+
+# --------------------------------------------------------------------------
+# PDL: the search query used to be a hand-built SQL string (0.3)
+# --------------------------------------------------------------------------
+
+
+def test_pdl_query_is_structured_not_sql():
+    """No SQL anywhere in the request PDL receives."""
+    query = providers._pdl_query("python django", "Bangalore")
+    assert query is not None
+    assert "bool" in query
+    serialised = json.dumps(query)
+    assert "SELECT" not in serialised.upper()
+    assert "ILIKE" not in serialised.upper()
+
+
+def test_pdl_query_survives_quotes_in_keywords():
+    """An apostrophe from a skill name is data, not syntax.
+
+    The LLM writes these keywords from job-description text. Under the old SQL
+    string a single quote broke the query outright, and anything more deliberate
+    rewrote it — PDL's SQL runs against every person record, not just ours.
+    """
+    query = providers._pdl_query("' OR 1=1 --", None)
+    assert query is not None
+    match = query["bool"]["must"][0]["match"]["job_title"]
+    assert match["query"] == "' OR 1=1 --"
+
+
+def test_pdl_query_matches_any_skill_not_the_whole_phrase():
+    """Six skills joined by spaces must not become one literal substring.
+
+    `ILIKE '%python django postgres react%'` required that exact phrase inside the
+    job title, which no real title contains — the old query spent a credit to
+    match almost nothing.
+    """
+    query = providers._pdl_query("python django postgres react aws docker", None)
+    assert query is not None
+    match = query["bool"]["must"][0]["match"]["job_title"]
+    assert match["operator"] == "or"
+    assert match["minimum_should_match"] == "50%"
+
+
+def test_pdl_query_is_none_without_keywords():
+    assert providers._pdl_query("", "Bangalore") is None
+    assert providers._pdl_query("   ", None) is None
+
+
+def test_pdl_location_searches_all_three_fields():
+    """"Bangalore, India" could be any of PDL's location fields, so try each."""
+    query = providers._pdl_query("python", "Bangalore, India")
+    assert query is not None
+    clauses = query["bool"]["must"]
+    assert len(clauses) == 2
+    assert clauses[1]["multi_match"]["fields"] == [
+        "location_name",
+        "location_locality",
+        "location_country",
+    ]
+
+
+def test_pdl_location_omitted_when_blank():
+    query = providers._pdl_query("python", "  ")
+    assert query is not None
+    assert len(query["bool"]["must"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_pdl_search_posts_json_and_parses(respx_mock):
+    """The whole round trip: POST with a JSON body, no `sql` param anywhere."""
+    _set_keys(pdl_api_key="pdl-key")
+    route = respx.post("https://api.peopledatalabs.com/v5/person/search").mock(
+        return_value=Response(
+            200,
+            json={
+                "data": [
+                    {
+                        "full_name": "Jane Doe",
+                        "job_title": "Senior Python Engineer",
+                        "job_company_name": "Acme",
+                        "location_country": "india",
+                        "linkedin_url": "https://linkedin.com/in/janedoe",
+                        "email": "jane@acme.com",
+                    }
+                ]
+            },
+        )
+    )
+    results = await providers.people_search("python django", location="India", limit=5)
+    assert len(results) == 1
+    assert results[0]["full_name"] == "Jane Doe"
+    assert results[0]["source"] == "PDL"
+
+    sent = json.loads(route.calls.last.request.content)
+    assert sent["size"] == 5
+    assert "sql" not in sent
+    assert sent["query"]["bool"]["must"][0]["match"]["job_title"]["query"] == "python django"
+

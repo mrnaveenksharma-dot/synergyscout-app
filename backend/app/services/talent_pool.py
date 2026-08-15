@@ -168,8 +168,20 @@ def classify_candidate(candidate: CandidateProfile, cards: list[SkillCard]) -> l
 
 
 async def ensure_default_cards(session: AsyncSession) -> list[SkillCard]:
-    """Create the default card set on first access if none exist."""
-    rows = (await session.execute(select(SkillCard))).scalars().all()
+    """Create the default card set on first access if none exist.
+
+    Flushes rather than commits. This runs inside the sourcing pipeline (via
+    :func:`classify_profile`), and committing here ended the caller's transaction
+    from the middle of a service: everything the pipeline had written so far for
+    the current candidate became permanent at an arbitrary point, so a failure a
+    moment later left half a candidate behind instead of rolling back cleanly.
+    Services take a session and flush; only the orchestrator that owns the
+    session decides when to commit.
+
+    The flush is still needed — the rows must be queryable by the caller in this
+    same transaction.
+    """
+    rows = list((await session.execute(select(SkillCard))).scalars().all())
     if rows:
         return rows
     for spec in DEFAULT_CARDS:
@@ -181,13 +193,27 @@ async def ensure_default_cards(session: AsyncSession) -> list[SkillCard]:
                 color=spec["color"],
             )
         )
-    await session.commit()
-    return (await session.execute(select(SkillCard))).scalars().all()
+    await session.flush()
+    return list((await session.execute(select(SkillCard))).scalars().all())
 
 
-async def classify_profile(session: AsyncSession, profile: CandidateProfile) -> None:
-    """Link a single profile to every matching card (idempotent)."""
-    cards = await ensure_default_cards(session)
+async def classify_profile(
+    session: AsyncSession,
+    profile: CandidateProfile,
+    cards: list[SkillCard] | None = None,
+) -> None:
+    """Link a single profile to every matching card (idempotent).
+
+    ``cards`` lets the caller pass the card set it already loaded. The sourcing
+    pipeline classifies every candidate in a run against the same nine cards, so
+    fetching them here — inside a per-candidate call — meant one ``SELECT * FROM
+    skill_cards`` for every profile: on a 60-candidate run, sixty identical
+    queries for a table that does not change mid-run. The pipeline now loads them
+    once and hands them in; when no cards are passed (the reclassify endpoint, a
+    direct call) it falls back to loading them itself.
+    """
+    if cards is None:
+        cards = await ensure_default_cards(session)
     matched = classify_candidate(profile, cards)
     if not matched:
         return

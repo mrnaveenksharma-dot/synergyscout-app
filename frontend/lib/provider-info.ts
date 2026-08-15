@@ -149,6 +149,19 @@ export const API_KEY_INFO: Record<string, InfoTooltipContent> = {
     quota:
       "Pay-as-you-go; only consumed when Premium fallback is enabled and free sources run dry.",
   },
+  resend: {
+    title: "Resend",
+    purpose:
+      "Sends the outreach email to candidates and reports whether it was delivered, opened or bounced.",
+    stage: "Outreach — the message that actually reaches the candidate.",
+    getKey: {
+      label:
+        "Sign up at resend.com → API Keys → Create API key. You must also add your domain under Domains and complete the DNS records, or sends will be rejected.",
+      url: "https://resend.com",
+    },
+    quota:
+      "Free tier covers 3,000 emails a month (100 a day). Mail goes out from your verified domain, not a personal Gmail address.",
+  },
 };
 
 export interface ServiceInfo {

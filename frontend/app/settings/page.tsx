@@ -8,6 +8,7 @@ import {
   Info,
   KeyRound,
   Loader2,
+  Mail,
   PlugZap,
   RefreshCcw,
   Settings2,
@@ -47,6 +48,7 @@ const CONNECTION_ORDER: ProviderName[] = [
   "serper",
   "exa",
   "hunter",
+  "resend",
   "apollo",
   "github",
   "pdl",
@@ -62,6 +64,7 @@ const API_KEY_FIELDS: { key: keyof ApiKeys; label: string; placeholder: string }
   { key: "exa", label: "Exa API key", placeholder: "exa_…" },
   { key: "serper", label: "Serper API key", placeholder: "serper_…" },
   { key: "hunter", label: "Hunter API key", placeholder: "hunter_…" },
+  { key: "resend", label: "Resend API key (sends the outreach email)", placeholder: "re_…" },
   { key: "github", label: "GitHub token", placeholder: "ghp_…" },
   { key: "openai", label: "OpenAI API key", placeholder: "sk-…" },
   { key: "apollo", label: "Apollo API key", placeholder: "apollo_…" },
@@ -130,6 +133,10 @@ export default function SettingsPage() {
   const setOpenaiBaseUrl = useSettingsStore((s) => s.setOpenaiBaseUrl);
   const openaiChatModel = useSettingsStore((s) => s.openaiChatModel);
   const setOpenaiChatModel = useSettingsStore((s) => s.setOpenaiChatModel);
+  const resendFromEmail = useSettingsStore((s) => s.resendFromEmail);
+  const setResendFromEmail = useSettingsStore((s) => s.setResendFromEmail);
+  const resendReplyTo = useSettingsStore((s) => s.resendReplyTo);
+  const setResendReplyTo = useSettingsStore((s) => s.setResendReplyTo);
   const apiKeys = useSettingsStore((s) => s.apiKeys);
   const setApiKey = useSettingsStore((s) => s.setApiKey);
   const services = useSettingsStore((s) => s.services);
@@ -142,7 +149,17 @@ export default function SettingsPage() {
   const savedTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dirty, setDirty] = React.useState(false);
   const [backendSecrets, setBackendSecrets] = React.useState<Record<string, { set: boolean; masked: string }>>({});
-  const [backendPlain, setBackendPlain] = React.useState<{ openai_base_url: string; openai_chat_model: string }>({ openai_base_url: "", openai_chat_model: "" });
+  const [backendPlain, setBackendPlain] = React.useState<{
+    openai_base_url: string;
+    openai_chat_model: string;
+    resend_from_email: string;
+    resend_reply_to: string;
+  }>({
+    openai_base_url: "",
+    openai_chat_model: "",
+    resend_from_email: "",
+    resend_reply_to: "",
+  });
   const [backendSync, setBackendSync] = React.useState<"idle" | "syncing" | "ok" | "fail">("idle");
   const [connStatus, setConnStatus] = React.useState<ConnectionStatus | null>(null);
   const [connLoading, setConnLoading] = React.useState(false);
@@ -201,6 +218,8 @@ export default function SettingsPage() {
       }
       values.openai_base_url = openaiBaseUrl.trim();
       values.openai_chat_model = openaiChatModel.trim();
+      values.resend_from_email = resendFromEmail.trim();
+      values.resend_reply_to = resendReplyTo.trim();
       const data = await saveRuntimeSettings(values);
       setBackendSecrets(data.secrets);
       setBackendPlain(data.plain);
@@ -213,7 +232,7 @@ export default function SettingsPage() {
       console.error("settings sync failed", err);
       setBackendSync("fail");
     }
-  }, [demoMode, apiKeys, openaiBaseUrl, openaiChatModel]);
+  }, [demoMode, apiKeys, openaiBaseUrl, openaiChatModel, resendFromEmail, resendReplyTo]);
 
   // Auto-sync local edits to the backend whenever they change (debounced),
   // so keys saved in the UI are never stranded in the browser again.
@@ -227,7 +246,15 @@ export default function SettingsPage() {
     return () => {
       if (autoSyncTimer.current) clearTimeout(autoSyncTimer.current);
     };
-  }, [demoMode, apiKeys, openaiBaseUrl, openaiChatModel, syncToBackend]);
+  }, [
+    demoMode,
+    apiKeys,
+    openaiBaseUrl,
+    openaiChatModel,
+    resendFromEmail,
+    resendReplyTo,
+    syncToBackend,
+  ]);
 
   React.useEffect(() => {
     if (demoMode) return;
@@ -235,6 +262,8 @@ export default function SettingsPage() {
       if (data) {
         if (!openaiBaseUrl.trim()) setOpenaiBaseUrl(data.plain.openai_base_url);
         if (!openaiChatModel.trim()) setOpenaiChatModel(data.plain.openai_chat_model);
+        if (!resendFromEmail.trim()) setResendFromEmail(data.plain.resend_from_email || "");
+        if (!resendReplyTo.trim()) setResendReplyTo(data.plain.resend_reply_to || "");
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -247,6 +276,8 @@ export default function SettingsPage() {
         state.demoMode !== prev.demoMode ||
         state.openaiBaseUrl !== prev.openaiBaseUrl ||
         state.openaiChatModel !== prev.openaiChatModel ||
+        state.resendFromEmail !== prev.resendFromEmail ||
+        state.resendReplyTo !== prev.resendReplyTo ||
         state.apiKeys !== prev.apiKeys ||
         state.services !== prev.services;
       if (changed) {
@@ -845,6 +876,64 @@ export default function SettingsPage() {
                 and every free source is exhausted.
               </p>
             </details>
+          </CardContent>
+        </Card>
+
+        {/* Outreach email */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Mail className="h-4 w-4 text-brand dark:text-brand-light" />
+              Outreach email
+            </CardTitle>
+            <CardDescription>
+              Where candidate emails are sent from. Resend needs a domain you own
+              and have verified in its dashboard — it will not send from a
+              personal Gmail address. Add your Resend API key in the card above,
+              then fill in the two addresses here and press{" "}
+              <span className="font-medium">Test</span> next to Resend to check
+              that a verified domain is ready.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Send from
+              </label>
+              <Input
+                value={resendFromEmail}
+                onChange={(e) => setResendFromEmail(e.target.value)}
+                placeholder="Naveen Sharma <naveen@your-domain.com>"
+                className="font-mono text-sm"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                Must be on a domain verified in Resend. A name in front of the
+                address is optional but makes the email look less automated.
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Replies go to{" "}
+                <span className="font-normal text-slate-400 dark:text-slate-500">
+                  (optional)
+                </span>
+              </label>
+              <Input
+                value={resendReplyTo}
+                onChange={(e) => setResendReplyTo(e.target.value)}
+                placeholder="you@your-company.com"
+                className="font-mono text-sm"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                Leave empty to receive replies at the send-from address. Set it if
+                you want to send from something like careers@ but read replies in
+                your own inbox.
+              </p>
+            </div>
           </CardContent>
         </Card>
 

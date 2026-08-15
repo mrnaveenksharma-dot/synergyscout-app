@@ -794,6 +794,7 @@ export const mockSourcingStatus: Record<string, SourcingStatus> = {
     progress: 62,
     candidates_found: 2,
     error_message: null,
+    stalled: false,
   },
   job_react_pune: {
     job_id: "job_react_pune",
@@ -801,6 +802,7 @@ export const mockSourcingStatus: Record<string, SourcingStatus> = {
     progress: 0,
     candidates_found: 0,
     error_message: null,
+    stalled: false,
   },
 };
 
@@ -814,6 +816,7 @@ export function mockSourcingRun(
     progress: 0,
     candidates_found: 0,
     error_message: null,
+    stalled: false,
   };
 }
 
@@ -883,6 +886,7 @@ export function mockConnectionStatus(): ConnectionStatus {
       serper: { configured: true, ok: true, message: "Connected — search API reachable" },
       exa: { configured: true, ok: true, message: "Connected — search API reachable" },
       hunter: { configured: true, ok: true, message: "Connected — plan Free" },
+      resend: { configured: false, ok: null, message: "Not configured" },
       apollo: { configured: true, ok: false, message: "Apollo responded HTTP 404" },
       github: { configured: true, ok: true, message: "Connected as mrnaveenksharma-dot" },
       pdl: { configured: false, ok: null, message: "Not configured" },

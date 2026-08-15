@@ -57,8 +57,8 @@ def _parse_header(text: str) -> dict[str, Any]:
             continue
         if not seen_name:
             continue
-        if CONNECTIONS_RE.search(line):
-            cm = CONNECTIONS_RE.search(line)
+        cm = CONNECTIONS_RE.search(line)
+        if cm:
             out["connections"] = int(cm.group(1).replace(",", ""))
             out["followers"] = int(cm.group(2).replace(",", ""))
         elif "(" in line and ")" in line and "•" not in line:
@@ -165,7 +165,8 @@ def _parse_experience(body: str) -> list[dict[str, Any]]:
         pending_period = None
         pending_location = None
 
-    def _start_role(role: str) -> None:
+    def _start_role(role: str) -> dict[str, Any]:
+        """Open a new role and return it, so callers can set fields on it."""
         nonlocal cur_role
         _finish_role()
         cur_role = {
@@ -176,6 +177,7 @@ def _parse_experience(body: str) -> list[dict[str, Any]]:
             "period": "",
             "location": "",
         }
+        return cur_role
 
     for raw in body.splitlines():
         line = raw.strip()
@@ -191,14 +193,12 @@ def _parse_experience(body: str) -> list[dict[str, Any]]:
                 "company_url": company_url,
             }
             if role:
-                _start_role(role)
-                cur_role["is_current"] = "(Current)" in m3.group(1)
+                _start_role(role)["is_current"] = "(Current)" in m3.group(1)
             else:
                 cur_role = None  # roles arrive as #### lines below
         elif m4:
             role, _, _ = _title_parts(m4.group(1))
-            _start_role(role)
-            cur_role["is_current"] = "(Current)" in m4.group(1)
+            _start_role(role)["is_current"] = "(Current)" in m4.group(1)
         elif cur_role is not None:
             # Attribute text to the open role.
             if re.match(r"^\s*-\s+", line) or line.startswith("• "):
@@ -289,8 +289,12 @@ def _parse_bullet_list(body: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def parse_linkedin_markdown(text: str) -> dict[str, Any]:
-    """Parse Exa's LinkedIn markdown into a structured profile dict."""
+def parse_linkedin_markdown(text: str | None) -> dict[str, Any]:
+    """Parse Exa's LinkedIn markdown into a structured profile dict.
+
+    ``None`` is accepted because callers pass a fetch result straight through
+    and a failed fetch has no body; an empty dict means "nothing parsed".
+    """
     if not text or not text.strip():
         return {}
     header = _parse_header(text)

@@ -60,3 +60,23 @@ target-version = "py311"
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+[tool.pyright]
+# Type checking, so mistakes surface while editing rather than only when the
+# test suite runs. `venvPath`/`venv` point at the project virtualenv: without
+# them pyright resolves imports against the system Python and reports every
+# third-party package as missing.
+include = ["app", "tests"]
+venvPath = "."
+venv = ".venv"
+pythonVersion = "3.11"
+typeCheckingMode = "basic"
+# SQLAlchemy's declarative models and Pydantic's generated __init__ both rely on
+# runtime metaclass work that pyright cannot follow, so these two rules fire on
+# correct code.
+reportGeneralTypeIssues = "warning"
+reportCallIssue = "warning"
+# crawl4ai and camoufox are optional scraping backends, imported inside
+# try/except in app/services/fetcher.py and absent from this virtualenv.
+# A missing import there is expected, not a mistake.
+reportMissingImports = "none"

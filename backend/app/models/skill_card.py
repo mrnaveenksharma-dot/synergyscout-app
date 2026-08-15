@@ -7,12 +7,18 @@ A profile can belong to many cards; a card holds many profiles.
 
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Column, DateTime, ForeignKey, String, Table, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
+
+if TYPE_CHECKING:
+    # For the relationship annotation only — SQLAlchemy resolves the name from
+    # its own registry at runtime, and a real import would be circular.
+    from app.models.candidate_profile import CandidateProfile
 
 # Many-to-many link between candidates and skill cards.
 candidate_cards = Table(
@@ -45,7 +51,7 @@ class SkillCard(Base):
     color: Mapped[str | None] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
-    candidates: Mapped[list["CandidateProfile"]] = relationship(  # noqa: F821
+    candidates: Mapped[list["CandidateProfile"]] = relationship(
         secondary=candidate_cards,
         back_populates="skill_cards",
     )

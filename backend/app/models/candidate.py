@@ -28,9 +28,20 @@ class CandidateProfile(Base):
     headline: Mapped[str | None] = mapped_column(String(500))
     current_company: Mapped[str | None] = mapped_column(String(255))
     location: Mapped[str | None] = mapped_column(String(255))
-    linkedin_url: Mapped[str | None] = mapped_column(String(500), unique=True)
+    # Indexed but deliberately not unique any more; `dedupe_key` below is the
+    # identity constraint. Uniqueness on the raw string was never real — a trailing
+    # slash or a `?originalSubdomain=in` produced a second "unique" row for the same
+    # person — and once migration 0007 canonicalises the stored values, those
+    # historical near-duplicates collapse onto one string and would violate it.
+    linkedin_url: Mapped[str | None] = mapped_column(String(500), index=True)
     github_url: Mapped[str | None] = mapped_column(String(500))
     portfolio_url: Mapped[str | None] = mapped_column(String(500))
+
+    # The strongest unique identity we have for this person — "li:<slug>",
+    # "gh:<username>" or "em:<address>". See app/core/urls.py. Nullable because a
+    # candidate can arrive with none of those, and in that case the row must stay
+    # distinct rather than merge with a same-named stranger.
+    dedupe_key: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
 
     # Raw and Processed Content
     raw_bio: Mapped[str | None] = mapped_column(Text)

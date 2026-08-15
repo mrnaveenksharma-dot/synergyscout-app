@@ -17,6 +17,18 @@ from app.utils.llm import chat_json, embed_texts
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
+
+def skills_fingerprint(text: str) -> str:
+    """A stable hash of the text an embedding was built from.
+
+    Stored next to a cached embedding (the JD skill matrix on the job row) so a
+    later run can tell "this is the same text I embedded last time, reuse the
+    vector" from "the skills were edited, rebuild it". SHA-256 of the trimmed
+    text; the exact algorithm does not matter, only that identical text always
+    maps to the same string and different text almost never collides.
+    """
+    return hashlib.sha256((text or "").strip().encode("utf-8")).hexdigest()
+
 _SUMMARY_PROMPT = """You are a recruiter's copilot. Summarize this candidate in exactly one
 sentence (max 30 words), covering who they are, their seniority, and key stack.
 Return JSON: {"summary": "..."}"""
@@ -118,14 +130,39 @@ async def build_embedding_with_flag(text: str) -> tuple[list[float], bool]:
 
     ``(vec, True)`` for a real embedding; ``(fallback_vec, False)`` otherwise.
     """
+    results = await build_embeddings_with_flag([text])
+    return results[0]
+
+
+async def build_embeddings_with_flag(texts: list[str]) -> list[tuple[list[float], bool]]:
+    """Embed many texts in one call, each tagged semantic-or-fallback.
+
+    The single-text path made one HTTP round trip per candidate — sixty
+    candidates in a run meant sixty separate embedding requests, each with its own
+    latency and rate-limit exposure, all of which the embedding API is happy to
+    take as one batched request. This sends them together and falls back to the
+    deterministic hash vector per-text if the API is unavailable or returns a
+    short/empty result, so a partial response degrades one candidate rather than
+    the whole batch.
+
+    The order of the returned list matches ``texts``.
+    """
+    if not texts:
+        return []
+    truncated = [t[:8000] for t in texts]
     if settings.openai_api_key:
         try:
-            embeddings = await embed_texts([text[:8000]])
-            if embeddings and embeddings[0]:
-                return (
-                    _embedding_from_dimensions(embeddings[0], settings.embedding_dim),
-                    True,
-                )
+            embeddings = await embed_texts(truncated)
+            if embeddings and len(embeddings) == len(truncated):
+                out: list[tuple[list[float], bool]] = []
+                for original, vec in zip(texts, embeddings):
+                    if vec:
+                        out.append(
+                            (_embedding_from_dimensions(vec, settings.embedding_dim), True)
+                        )
+                    else:
+                        out.append((_fallback_embedding(original), False))
+                return out
         except Exception as exc:
             logger.warning("embedding API failed, using fallback: %s", exc)
-    return _fallback_embedding(text), False
+    return [(_fallback_embedding(t), False) for t in texts]

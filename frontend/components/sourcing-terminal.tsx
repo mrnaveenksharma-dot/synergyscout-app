@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -39,8 +40,12 @@ export function SourcingTerminal({ jobId }: SourcingTerminalProps) {
     queryKey: ["sourcing-status", jobId],
     queryFn: () => fetchSourcingStatus(jobId),
     refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status && ACTIVE.includes(status) ? 2000 : false;
+      const data = query.state.data;
+      if (!data) return false;
+      // A stalled run says QUEUED/PARSING/SOURCING but nothing is driving it, so
+      // polling it every two seconds forever just re-fetches the same numbers.
+      if (data.stalled) return false;
+      return ACTIVE.includes(data.status) ? 2000 : false;
     },
   });
 
@@ -53,7 +58,11 @@ export function SourcingTerminal({ jobId }: SourcingTerminalProps) {
     );
   }
 
-  const isActive = ACTIVE.includes(data.status);
+  // `stalled` beats `status` everywhere below. The row still reads SOURCING, so
+  // without this the spinner turns on a run that stopped hours ago and the user
+  // waits for something that is never coming.
+  const stalled = data.stalled;
+  const isActive = !stalled && ACTIVE.includes(data.status);
   const completed = stageFromProgress(data.progress, data.status);
   const failed = data.status === "FAILED";
 
@@ -72,14 +81,24 @@ export function SourcingTerminal({ jobId }: SourcingTerminalProps) {
         <TerminalSquare className="h-4 w-4 text-cyan-400" />
         <span className="font-semibold text-slate-200">Sourcing Terminal</span>
         <Badge
-          tone={failed ? "red" : data.status === "COMPLETE" ? "emerald" : "blue"}
+          tone={
+            failed
+              ? "red"
+              : stalled
+                ? "amber"
+                : data.status === "COMPLETE"
+                  ? "emerald"
+                  : "blue"
+          }
           className="ml-2 font-mono"
         >
           {failed
             ? "FAILED"
-            : data.status === "COMPLETE"
-              ? "COMPLETE"
-              : data.status}
+            : stalled
+              ? "STOPPED"
+              : data.status === "COMPLETE"
+                ? "COMPLETE"
+                : data.status}
         </Badge>
         <span className="ml-auto font-mono text-slate-400">
           progress: {Math.round(data.progress)}%
@@ -93,9 +112,11 @@ export function SourcingTerminal({ jobId }: SourcingTerminalProps) {
               <span>
                 {failed
                   ? "pipeline failed"
-                  : data.status === "COMPLETE"
-                    ? "pipeline complete"
-                    : `sourcing… ${Math.round(data.progress)}%`}
+                  : stalled
+                    ? `stopped at ${Math.round(data.progress)}%`
+                    : data.status === "COMPLETE"
+                      ? "pipeline complete"
+                      : `sourcing… ${Math.round(data.progress)}%`}
               </span>
               <span className="tabular-nums text-cyan-400">
                 {data.candidates_found} candidates found
@@ -106,6 +127,7 @@ export function SourcingTerminal({ jobId }: SourcingTerminalProps) {
               className={cn(
                 "h-1.5",
                 failed && "bg-red-500/20 [&>div]:bg-red-500",
+                stalled && "bg-amber-500/20 [&>div]:bg-amber-500",
               )}
             />
           </div>
@@ -147,6 +169,9 @@ export function SourcingTerminal({ jobId }: SourcingTerminalProps) {
                   {i === completed && failed && (
                     <span className="text-red-400">— failed</span>
                   )}
+                  {i === completed && stalled && (
+                    <span className="text-amber-400">— stopped here</span>
+                  )}
                 </div>
               );
             })}
@@ -156,6 +181,18 @@ export function SourcingTerminal({ jobId }: SourcingTerminalProps) {
             <div className="flex items-center gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-emerald-400">
               <CheckCircle2 className="h-4 w-4" />
               COMPLETE — {data.candidates_found} candidates shortlisted
+            </div>
+          )}
+
+          {stalled && (
+            <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-400">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                This run stopped before it finished — the app was closed or
+                restarted while it was working. Press{" "}
+                <span className="font-semibold">Run sourcing</span> again to
+                start it over. Nothing already found has been lost.
+              </span>
             </div>
           )}
 

@@ -57,6 +57,14 @@ class Settings(BaseSettings):
     openai_base_url: str | None = None
     openai_chat_model: str | None = None
 
+    # The "test connection" probe fetches a URL the caller supplies, which is how
+    # you point the app at a local LLM. Local means private addresses must be
+    # reachable, so this defaults to true. Set it false on any deployment that is
+    # not the user's own machine: it then refuses loopback and LAN addresses,
+    # leaving only public endpoints. Cloud metadata and link-local addresses are
+    # refused either way — see app/core/net.py.
+    key_tester_allow_private_endpoints: bool = True
+
     # People-enrichment providers (free tiers, federated via providers.py)
     apollo_api_key: str | None = None
     pdl_api_key: str | None = None
@@ -71,19 +79,72 @@ class Settings(BaseSettings):
     # SERP fallback for X-Ray when Serper quota is exhausted
     brightdata_api_key: str | None = None
 
+    # --- Outreach email (Resend) ---
+    # Resend sends the outreach mail. It needs a domain you have verified in the
+    # Resend dashboard: mail goes out as you@your-domain, not from a personal
+    # Gmail mailbox, and replies land wherever that domain's MX points.
+    resend_api_key: str | None = None
+    # The From address. Must be on a domain verified in Resend, or every send is
+    # rejected. Format: "Name <you@your-domain.com>" or just the bare address.
+    resend_from_email: str | None = None
+    # Where candidate replies should go, when that differs from the From address
+    # (common: send from careers@company.com, read replies in your own inbox).
+    resend_reply_to: str | None = None
+
     # Embeddings
     embedding_model: str = "text-embedding-3-small"
     embedding_dim: int = 1536
     embedding_fallback_dim: int = 384
 
     # Sourcing tuning
-    xray_max_results: int = 10
+    # Serper (and every other SERP) bills per *request*, not per result, and
+    # accepts up to 100 results in one. At 10 this was throwing away 90% of every
+    # search credit: the same 5 credits that returned ~50 URLs now return ~500.
+    # Only safe alongside the snippet pre-screen and the per-run ceiling below —
+    # without those, 10x the URLs is 10x the fetch bill.
+    xray_max_results: int = 100
     github_max_results: int = 20
     fit_score_top_p: int = 25  # top N candidates kept for premium waterfall step
-    people_max_results: int = 10
+    people_max_results: int = 25
+
+    # --- Per-run ceiling (B4) ---
+    # Nothing used to cap a run: whatever discovery returned got the full
+    # treatment — a paid fetch, a contact waterfall, an LLM summary and an
+    # embedding each. With xray_max_results at 100 that is how a £2 run becomes a
+    # £20 one. The pre-screen decides *which* candidates get profiled; this
+    # decides *how many*.
+    max_candidates_per_run: int = 60
+    # Paid profile fetches allowed per run (Exa /contents or a browser launch).
+    # Lower than the candidate ceiling because people-provider and GitHub records
+    # cost nothing to fetch and should not consume this allowance.
+    max_paid_fetches_per_run: int = 45
+    # A snippet showing no overlap at all with the JD's skills demotes a record
+    # to the back of the queue, where the ceiling above is what actually excludes
+    # it. Kept at 0 by default: a truncated "500+ connections" snippet is a fact
+    # about the snippet, not about the person, and this must not become a silent
+    # filter. Raise it to spend the run's budget more aggressively.
+    prescreen_min_score: float = 0.0
+    # Demote records whose snippet points at a different country (B2). The old
+    # location check ran after the fetch, the waterfall, the summary and the
+    # embedding were all paid for.
+    prescreen_location_filter: bool = True
+
     linkedin_min_target: int = 20  # LinkedIn candidates needed before fallback kicks in
-    linkedin_xray_queries: int = 5  # how many Boolean queries run on LinkedIn scope
+    # The parser is instructed to produce exactly 8 queries and is billed for all
+    # 8 whether they run or not. This was 5, so three paid-for queries were
+    # thrown away every run — and it took the first five, not the best five.
+    linkedin_xray_queries: int = 8  # how many Boolean queries run on LinkedIn scope
     fallback_xray_queries: int = 3  # how many run on open-web scope as fallback
+
+    # How many candidates the pipeline enriches at once. The per-candidate work is
+    # almost entirely waiting on the network — a profile fetch, a contact
+    # waterfall, an embedding, an LLM summary — so doing them one after another
+    # left the run mostly idle. Candidates are processed in waves of this size:
+    # the network-bound work in a wave runs concurrently, then the database writes
+    # for that wave run one at a time (the async DB session is not safe to share
+    # across concurrent tasks). 8 keeps provider rate limits comfortable while
+    # cutting a run's wall-clock roughly to a fraction of the serial time.
+    pipeline_concurrency: int = 8
 
     # CORS
     cors_origins: list[str] = ["http://localhost:3000"]

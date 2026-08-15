@@ -13,3 +13,8 @@ class SourcingStatus(BaseModel):
     progress: int
     candidates_found: int
     error_message: str | None = None
+    # True when the job says it is running but its heartbeat has gone quiet, i.e.
+    # the process driving it died. The UI should offer "Run again" rather than
+    # keep waiting. Defaults False so the trigger endpoint, which has just started
+    # a live run, does not have to state it.
+    stalled: bool = False

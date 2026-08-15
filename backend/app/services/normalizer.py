@@ -8,6 +8,7 @@ import logging
 import re
 from typing import Any
 
+from app.core.urls import canonical_url
 from app.services.linkedin_profile import parse_linkedin_markdown
 
 logger = logging.getLogger(__name__)
@@ -81,7 +82,7 @@ def normalize_candidate(
     # If the raw content is a LinkedIn profile rendered as markdown (Exa),
     # parse the full LinkedIn-style structure into raw_data["linkedin"].
     linkedin_profile: dict[str, Any] = {}
-    is_linkedin_source = source in ("EXA", "LINKEDIN") or bool(
+    is_linkedin_source = source in ("EXA", "EXA_SEARCH", "LINKEDIN") or bool(
         linkedin or pr.get("linkedin_url")
     )
     if is_linkedin_source and text.strip():
@@ -125,13 +126,16 @@ def normalize_candidate(
         "headline": headline,
         "current_company": company,
         "location": location,
-        "linkedin_url": linkedin or pr.get("linkedin_url"),
-        "github_url": github_url,
+        # Canonical from the moment they enter the system: these two become the
+        # candidate's identity key, so "/in/jane-doe/" and "/in/jane-doe" must not
+        # be able to produce two different keys for one person.
+        "linkedin_url": canonical_url(linkedin or pr.get("linkedin_url")),
+        "github_url": canonical_url(github_url),
         "portfolio_url": None,
         "raw_bio": text[:20000],
         "emails_found": emails,
         "source": source,
-        "source_url": url or pr.get("source_url"),
+        "source_url": canonical_url(url or pr.get("source_url")),
         "github_username": github_username,
         "github_meta": github_profile or {},
         "people_meta": pr,

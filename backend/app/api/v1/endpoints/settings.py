@@ -73,11 +73,20 @@ SECRET_FIELDS = frozenset(
         "zerobounce_api_key",
         "billionverify_api_key",
         "brightdata_api_key",
+        "resend_api_key",
     }
 )
 
 #: Non-secret runtime values the UI may read back in full.
-PLAIN_FIELDS = frozenset({"openai_base_url", "openai_chat_model"})
+PLAIN_FIELDS = frozenset(
+    {
+        "openai_base_url",
+        "openai_chat_model",
+        # Email addresses, not secrets — the user needs to see them to check them.
+        "resend_from_email",
+        "resend_reply_to",
+    }
+)
 
 #: The only keys this endpoint may write. `persist_override` can write any
 #: Settings field, so without an allowlist this endpoint could reach

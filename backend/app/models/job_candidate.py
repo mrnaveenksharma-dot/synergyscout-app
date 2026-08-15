@@ -1,10 +1,18 @@
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, Float, ForeignKey, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
+
+if TYPE_CHECKING:
+    # Imported for the relationship annotations below only. SQLAlchemy resolves
+    # those names at runtime from its own registry, so a real import here would
+    # be a circular one.
+    from app.models.candidate_profile import CandidateProfile
+    from app.models.job_description import JobDescription
 
 # User-facing hiring funnel for a candidate within a job.
 PIPELINE_STAGES = (
@@ -72,7 +80,7 @@ class JobCandidate(Base):
     # Reserved for multi-user; see migration 0006.
     owner_id: Mapped[str | None] = mapped_column(String(64), index=True)
 
-    job: Mapped["JobDescription"] = relationship()  # noqa: F821
-    candidate: Mapped["CandidateProfile"] = relationship(  # noqa: F821
+    job: Mapped["JobDescription"] = relationship()
+    candidate: Mapped["CandidateProfile"] = relationship(
         back_populates="jobs"
     )

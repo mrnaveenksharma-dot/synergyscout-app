@@ -3,7 +3,7 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -78,7 +78,7 @@ async def delete_job(job_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     )
     linked_candidate_ids = set(link_result.scalars().all())
 
-    await db.execute(JobCandidate.__table__.delete().where(JobCandidate.job_id == job_id))
+    await db.execute(delete(JobCandidate).where(JobCandidate.job_id == job_id))
     await db.delete(job)
     await db.flush()
 
@@ -95,7 +95,7 @@ async def delete_job(job_id: str, db: AsyncSession = Depends(get_db)) -> dict:
         orphaned_ids = linked_candidate_ids - still_linked
         if orphaned_ids:
             await db.execute(
-                CandidateProfile.__table__.delete().where(
+                delete(CandidateProfile).where(
                     CandidateProfile.id.in_(orphaned_ids)
                 )
             )

@@ -20,7 +20,14 @@ _override = config.attributes.get("sqlalchemy.url") or os.environ.get("ALEMBIC_D
 config.set_main_option("sqlalchemy.url", _override or get_settings().database_url)
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # `disable_existing_loggers` defaults to True, which switches off every
+    # logger that already exists rather than just reconfiguring the ones named
+    # in alembic.ini. Harmless when `alembic upgrade` is its own process, but the
+    # migration tests run it in-process: one `upgrade` and the application's own
+    # loggers — `app.services.pipeline` among them — went permanently silent for
+    # the rest of the session. A run's own log is how the pre-screen and the
+    # per-run budget report what they did, so losing it is not cosmetic.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

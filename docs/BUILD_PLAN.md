@@ -27,17 +27,612 @@ Updated as work lands. Each line names the commit so the code is findable.
   another database silently hit the development one. Two tests run the real
   migration chain against an empty scratch database; verified they fail when the
   `CREATE EXTENSION` lines are removed.
-- [ ] 0.1 — authentication on all API routes
-- [ ] 0.2 — SSRF in key_tester
-- [ ] 0.3 — SQL interpolation in `_pdl_search`
-- [ ] 0.4 + B5 — candidate dedupe and URL canonicalisation
-- [ ] 0.6 — transaction correctness in the pipeline
-- [ ] 0.7 + B3 — waterfall dead code, fabricated confidence, empty-fetch rows
-- [ ] E1 + E5 — 32-word query budget, generic-title crash
-- [ ] E3 + E6 + E7 — query dedupe, unlisted cities, country markers
-- [ ] A1 + B1 + B2 + B4 — snippet pre-scoring and a per-run budget
-- [ ] A2–A5 — run every query, stop double-billing Exa, batch GitHub
-- [ ] 1.1 / 1.2 + C — parallelism, shared clients, batching
+- [x] **0.1 — authentication on all API routes** (`825d1dd`). One `require_auth`
+  dependency on a wrapper router, so a newly mounted endpoint file is protected
+  without anyone remembering a decorator. scrypt password, HMAC-signed cookie
+  keyed off the password hash (so a password change logs out every other
+  device), per-IP sliding-window rate limits with a tighter bucket on login,
+  loopback-only first-run claim, a write allowlist on `PUT /settings` so it can
+  no longer reach `auth_password_hash`, no wildcard origin with credentialed
+  CORS, Compose bound to `127.0.0.1`. Frontend gets a sign-in wall and stops
+  hiding 401s behind demo data. 66 tests including an OpenAPI-driven sweep over
+  every mounted operation.
+- [x] **Step 1 — pyright type checking works.** `pyright` (1.1.408, installed
+  globally via npm) now runs clean on `backend/` with `typeCheckingMode = "basic"`
+  configured in `backend/pyproject.toml`. 22 findings fixed, of which two were
+  real bugs, not annotation noise: `_progress_commits` was declared
+  `dict[int, int]` but keyed by a uuid string, and `JobCandidate.__table__.delete()`
+  leaned on an attribute the typed `FromClause` does not expose. SQLAlchemy
+  relationship annotations use `TYPE_CHECKING` imports.
+- [x] **Step 2 — Hunter.io wired properly, Resend key slot added.** Two real
+  defects fixed. (a) The company *domain* was guessed by lowercasing the company
+  name and appending `.com`, which is right for "Razorpay" and wrong for most
+  Indian employers ("Tata Consultancy Services" → `tataconsultancyservices.com`,
+  not `tcs.com`); every downstream guess inherited the error and each wrong guess
+  spent a verification credit to disprove. New `app/services/hunter.py` resolves
+  the real domain through `/v2/domain-search` first, keeping the old guess as a
+  last resort. (b) `_guess_and_verify_hunter` never called Hunter's email finder
+  despite its name — it guessed `first.last@domain` and ran the generic verifier
+  chain. `/v2/email-finder` now runs first, since Hunter already knows each
+  company's address pattern, with the guess retained behind it. Hunter's
+  "searches" allowance is metered separately from its "verifications" allowance,
+  so a new `FIND` provider kind and `hunter_find` spec keep discovery from
+  quietly eating the verification budget; a company→domain cache (negatives
+  included) stops a 25-a-month allowance evaporating on repeat employers. The
+  unreachable `MOSINT` branch of `execute_waterfall` was deleted (part of 0.7).
+  Resend got a config slot, a settings-allowlist entry, a connection checker that
+  reports domain verification rather than just key validity, and Settings UI:
+  a key field plus "Send from" and "Replies go to". No sending code yet — that is
+  3.1 / 3.2. 148 tests, ruff clean, pyright clean, frontend `tsc` clean.
+- [ ] Step 3 — test against the real Hunter and Resend keys (needs the user's keys)
+- [x] **0.2 — SSRF in the key-tester probes.** `verify_model_connection` and
+  `POST /settings/test-key` fetch a `base_url` the caller supplies, and the
+  failure path echoed `resp.text[:200]` back — so the "Test connection" button
+  could be aimed at any address the server could reach and would hand back what
+  it saw, including `169.254.169.254` (cloud instance metadata) and the ECS
+  credential endpoint. A blanket private-address block was not an option:
+  pointing the app at a local LLM (Ollama, LM Studio, LiteLLM) *is* the feature,
+  and those listen on loopback. New `app/core/net.py` draws the line at what is
+  never a language model instead — non-http(s) schemes, embedded credentials,
+  link-local/metadata, multicast, reserved, and unspecified addresses — while
+  loopback and LAN stay reachable behind `key_tester_allow_private_endpoints`
+  (default true; a hosted deployment sets it false and gets public endpoints
+  only). Three supporting controls close the rest: *every* address a hostname
+  resolves to is checked, not just the first, so a dual-homed name cannot sneak
+  through; redirects are no longer followed, so an allowed host cannot bounce the
+  request to a refused one; and the response body is never echoed, which
+  downgrades any residual hole from readable to blind. Ordering inside
+  `_classify` is load-bearing and caught by test: Python considers IPv6 `::1`
+  reserved (it sits in `::/8`), so loopback must return before the reserved
+  check, and the `ipv4_mapped` unwrap must come above both or
+  `::ffff:169.254.169.254` slips past. 34 new tests (29 in `tests/test_net.py`,
+  5 SSRF cases in `tests/test_key_tester.py`) pin both halves — local endpoints
+  keep working, never-legitimate targets are refused. 182 tests, ruff clean,
+  pyright clean. **Left open deliberately:** DNS rebinding. The check resolves,
+  then httpx resolves again at connect time, so a TTL-0 record could differ
+  between the two. Closing it means pinning the resolved IP into the connection,
+  which is a larger change than a single-user localhost app warrants.
+- [x] **0.3 — SQL string interpolation in the PDL search.** `_pdl_search` built
+  `job_title ILIKE '%{keywords}%'` from LLM-written, job-description-derived text
+  and posted it as PDL's `sql` parameter — that SQL runs against PDL's entire
+  person index, not ours, so an apostrophe in a skill name broke the query and
+  anything more deliberate rewrote it. Replaced with PDL's structured
+  Elasticsearch query (`_pdl_query`), which carries the keywords as data. The
+  rewrite also fixed a silent relevance bug that was arguably costing more:
+  `pipeline.py` passes six skills joined by spaces, and `ILIKE '%python django
+  postgres react aws docker%'` demanded that exact phrase as a literal substring
+  of the job title, which no real title contains — every call spent a credit to
+  match almost nothing. Now `match` with `operator: or` and
+  `minimum_should_match: 50%`, and the location is a `multi_match` across
+  `location_name` / `location_locality` / `location_country` because free text
+  like "Bangalore, India" could be any of them. 7 new tests. 189 tests, ruff
+  clean, pyright clean.
+- [x] **0.4 + B5 — candidate dedupe and URL canonicalisation.** Done together
+  because they are one bug at two layers, as the plan predicted. The same LinkedIn
+  profile arrives from the search engines as at least eight different strings
+  (`/in/jane-doe`, with a trailing slash, with `www.`, with
+  `?originalSubdomain=in`, over http, mixed case, with a `#experience` fragment,
+  bare with no scheme). `_dedupe_records` compared raw strings, so those were
+  eight people: eight profile fetches, eight enrichment waterfalls, eight verifier
+  credits, eight rows. And when a candidate had no LinkedIn URL at all, the upsert
+  matched on `full_name == X AND github_url IS NULL` — "any profile with this name
+  and no GitHub" — so two different people called Rahul Sharma merged into one
+  record, each overwriting the other's bio.
+  New `app/core/urls.py` is the single source of truth: `canonical_url` (one string
+  per profile), `linkedin_slug`, `github_username` (which rejects repository URLs —
+  `github.com/jane/project` is not an identity, or every contributor to a repo
+  merges into one row), and `dedupe_keys` / `dedupe_key`. Canonicalisation is
+  applied at all three entry points, because one un-canonicalised path reintroduces
+  the duplicate downstream: `xray.run_xray_queries` (cheapest place to collapse, before
+  any fetch), `Pipeline._dedupe_records` (before enrichment), and
+  `normalizer.normalize_candidate` (before storage).
+  Identity is now an explicit `dedupe_key` column with a real unique index —
+  `li:<slug>` beats `gh:<username>` beats `em:<address>`, and a name is never a key.
+  Lookup walks *every* key rather than just the strongest: someone stored last week
+  as `gh:rahuls` who turns up today with a LinkedIn URL has strongest key
+  `li:rahul-sharma`, which matches nothing, so keying on it alone inserted a second
+  row for someone already in the pool. A match promotes the row to the strongest
+  key, which is safe against the unique constraint precisely because the walk
+  already proved every stronger key is unoccupied.
+  **The deliberate failure mode:** a candidate with no strong key gets a *new* row
+  rather than being matched on name. A spurious duplicate is cosmetic and the user
+  can merge it; two people fused into one record loses data silently. This relies
+  on PostgreSQL treating NULLs as distinct in a unique index, which is what lets
+  unlimited keyless rows coexist — pinned by a test so it cannot regress into a
+  constraint violation.
+  Migration `0007` adds the column, canonicalises existing `linkedin_url` /
+  `github_url` in pure SQL (no application import, so the chain does not depend on
+  app code being importable at that revision), backfills with
+  `DISTINCT ON (key) ORDER BY key, created_at ASC` so the oldest row keeps the key
+  and newer duplicates are left NULL rather than deleted — deleting would cascade
+  to their contacts and job links — then creates the unique index.
+  It also **drops the UNIQUE constraint on `linkedin_url`** (from `0001`, also
+  removed from the model). That was never really an identity constraint: two shapes
+  of one profile URL both satisfied it. After canonicalisation they collapse onto
+  one string, so it would have fired on exactly the historical duplicates this
+  migration exists to find. The downgrade does not restore it, because
+  canonicalisation is not reversible and re-adding it would fail on the very
+  databases that needed the fix.
+  38 new tests: 23 in `tests/test_urls.py` (anchored on the eight observed URL
+  shapes collapsing to one), 14 in `tests/test_candidate_dedupe.py` (9 DB-backed,
+  including "same name, no identity, stays two people with both bios intact"), and
+  a migration test that seeds a bare database at `0006` with real messy duplicates
+  and asserts the backfill picks one winner — the only way to catch a failure that
+  exists solely on an already-populated database. 227 tests, ruff clean, pyright
+  clean.
+- [x] **0.6 — transaction correctness in the pipeline.** Three separate faults, all
+  of which left the app lying to the user about what was happening.
+  *The failure that could not be reported.* The old handler set `FAILED` on the live
+  session and committed. That only works when the error came from somewhere other
+  than the database; when the error *was* a database error the session was already
+  in a failed transaction, so the commit raised too, the exception escaped the
+  handler, and the job sat in `SOURCING` forever — which the trigger endpoint then
+  answered with a 409 on every retry. The single failure most worth reporting was
+  the only one that could not be. `Pipeline._record_failure` now rolls back first,
+  falls back to a brand-new `SessionLocal()` if the session still refuses, and never
+  propagates.
+  *Services committing sessions they do not own.* `ensure_default_cards` committed
+  from inside `classify_profile`, i.e. from the middle of the pipeline's
+  per-candidate work, making everything written so far permanent at an arbitrary
+  point and defeating the rollback above. It now flushes; `list_cards`, which owns
+  its session, commits instead. Two tests pin the discipline by writing a marker
+  row, calling the service, rolling back and asserting no survivors.
+  *Runs stuck forever.* `status` alone cannot tell a dead run from a slow one, so a
+  killed process, a slept laptop or a restarted container left a job permanently
+  unstartable. New `heartbeat_at` column (migration `0008`, with a partial index
+  covering only the running states) stamped on every progress update; new
+  `app/services/job_state.py` with `is_running` / `is_stale` / `reap_stale_jobs`;
+  the reaper runs on app startup so the dashboard, runs list and job page stop
+  showing work that stopped hours ago. Staleness threshold is 10 minutes — the
+  slowest legitimate gap between heartbeats is one candidate's fetch-and-enrich
+  cycle, several HTTP calls at 25s timeouts each. A NULL heartbeat on a running job
+  counts as stale (covers rows predating `0008`, and a run that died before its
+  first heartbeat), but the trigger endpoint stamps the heartbeat immediately so a
+  second click cannot start a duplicate run through that window. The 409 is now
+  conditional: a live run is refused, a stale one restarts.
+  The status endpoint returns `stalled`, and the frontend acts on it — the sourcing
+  terminal stops polling, stops the spinner, and says in plain words that the run
+  stopped and pressing Run sourcing again is the fix, instead of spinning on a dead
+  run forever.
+  20 new tests in `tests/test_job_state.py`, including a run that fails from a real
+  database error (`SELECT 1 / 0`) and still records `FAILED`, a poisoned session
+  that forces the fresh-connection path, a 4-minute-quiet run that must *not* be
+  reaped, and a stuck run that can be restarted. 247 tests, ruff clean, pyright
+  clean, `tsc --noEmit` clean.
+- [x] **0.7 + B3 — fabricated confidence, and rows built from failed fetches.**
+  Two faults, and the second one was writing permanent garbage into the pool.
+  *Confidence numbers that were inventions.* Every number this app shows as a
+  percentage comes from the waterfall, and anything at or above 0.9 sets
+  `is_verified` on the stored contact — which the dashboard counts as a "verified
+  contact" and outreach will trust when it decides whether to send. Three of those
+  numbers were fiction. A Gravatar hit scored **0.95**, above the verified line, on
+  evidence that only says somebody once registered that address with a third-party
+  avatar service, possibly years ago; it says nothing about whether mail sent there
+  arrives today. A guess on a **catch-all** domain — a domain that accepts mail
+  addressed to anything, so of course it accepted the guess — was scored
+  identically to a mailbox a verifier had actually confirmed, meaning every
+  employee of every catch-all domain was reported as a confident verified contact
+  and outreach to most of those addresses would go nowhere. And Hunter's *pattern*
+  score, which describes how the company writes addresses rather than whether this
+  person has a mailbox there, could reach 0.85. Fixed by naming every confidence
+  level next to the evidence that earns it (`CONF_VERIFIED_DELIVERABLE`,
+  `CONF_SELF_PUBLISHED`, `CONF_COMMIT_HEADER`, `CONF_CATCH_ALL`, `CONF_UNCHECKED`,
+  `GRAVATAR_BONUS`) with a single `VERIFIED_THRESHOLD` beside them; capping every
+  unverified path below that line; threading the verifier's actual answer out of
+  `_guess_and_verify_hunter` as `(email, status)` so `valid` and `accept_all` stop
+  being the same result at the one point where the difference is known; and
+  returning explicit `verified` and `evidence` fields that `_upsert_contact` now
+  stores rather than re-deriving the decision from the number and letting the two
+  disagree.
+  *Rows built from failed fetches (B3).* Every fetcher path reported failure as
+  `{"content": ""}`, which is indistinguishable from a successful fetch of a page
+  that was genuinely blank — and the pipeline did not check either. So a dead
+  profile URL cost a contact waterfall (paid verifier credits), an LLM summary and
+  an embedding, all computed on an empty string, and was then written into the pool
+  as a candidate named "Unknown Candidate" with no identity key — so it could never
+  match itself again and every run added another one — and classified into skill
+  cards and into the vector index that the internal-pool search (4.1) is going to
+  read from. Fixed with an explicit `ok` flag on every return from `fetcher.py`,
+  two skip guards in the profiling loop (a failed fetch; a fetch that produced no
+  usable identity), a `_has_identity` check that rejects the normalizer's
+  last-resort "Unknown Candidate" while keeping a keyed profile whose owner simply
+  has no display name set, a failure counter and a run-level log line so a thin run
+  reads as "18 candidates, 4 fetches failed" instead of silently reporting as
+  complete. Progress still advances across skipped candidates, so a run where every
+  fetch fails finishes the bar instead of freezing at 35% and looking hung.
+  Also fixed en route: an uncaught `httpx.HTTPError` in `fetch_via_exa` that would
+  abort an entire run partway through and lose every candidate still queued behind
+  it; non-JSON bodies from Exa and from the GitHub events API (both answer 200 with
+  an HTML page when rate limiting); and a real frontend bug — `HUNTER_FINDER` was
+  missing from `Contact["source_method"]`, so the badge and label lookups rendered
+  blank for exactly the highest-quality contacts the app produces.
+  29 new tests: 6 in `tests/test_fetcher.py` covering each failure shape,
+  11 in `tests/test_waterfall.py` pinning each kind of evidence to its number
+  (including "a Gravatar alone cannot reach the verified bar" and "a catch-all
+  guess is not a verified contact"), and 12 in a new `tests/test_pipeline_guards.py`
+  asserting that a failed fetch writes no row and never spends a contact credit,
+  while a real person found between two failures still lands. 276 tests, ruff clean,
+  pyright clean, `tsc --noEmit` clean.
+- [x] **E1 + E5 — the 32-word query budget, and a crash on generic titles.**
+  Google reads about the first 32 words of a query and silently discards the
+  rest. No error comes back; the search simply answers a narrower question than
+  the one we asked. The flagship "precision query" this app was sending was **66
+  words**, so everything past word 32 — the entire Bangalore location bucket, all
+  four JD negatives, all three job-board negatives and three of the four skill
+  groups — never reached the search engine. What was actually being searched was
+  *a senior ML-ish job title AND one of four GenAI terms*, with no location filter
+  and nothing keeping job adverts out of the results. Measured across the eight
+  Tier-1 queries: 66, 45, 46, 43, 43, 43, 22, 37 words — seven of eight
+  overflowed. Tier-2 was worse (58, 49, 50, 35) because nine country negatives
+  spent ~11 words before a single real criterion. Three separate comments in the
+  file cited the budget, and caps were chosen because of it, but nobody ever added
+  the caps up.
+  Fixed by making the budget something the code enforces rather than something it
+  mentions. Each query is now assembled as a list of ranked buckets and passed
+  through `_fit_to_budget`, which counts words and drops whole buckets — worst
+  rank first — until the query fits. Whole buckets, because half a bucket is worse
+  than none: an OR-group with two of its four skills removed quietly changes what
+  the query requires, whereas a dropped group is a trade we chose. The ranking
+  encodes that choice: **location and `-intitle:"jobs"` outrank a fourth skill
+  group and never fall off**, seniority outranks the JD exclusions (one word doing
+  the work of `-intern -student -fresher` together), and Tier-2's country
+  negatives go first of all. The title group is the one bucket that is narrowed
+  instead of dropped — its five variants are all names for the same role, so
+  keeping the two closest phrasings costs far less than losing the primary skill
+  group, and dropping it outright would leave a query byte-identical to the
+  deliberately title-less one further down the matrix. The budget also reserves a
+  word for the `site:linkedin.com/in/` operator that `xray_search` prepends, so a
+  query that fits here still fits once it is actually sent. Dedupe now runs on the
+  fitted string, so two queries that collapse to the same search after trimming
+  are no longer paid for twice (half of E3, arrived at for free).
+  *The crash (E5).* `ask_noun` fell back to `singles`, a variable assigned only
+  inside the `if not or_groups:` branch. A generic title — "Engineer",
+  "Developer", "Analyst": every word stripped as a generic role term — together
+  with categorised skills present meant that branch was skipped, `singles` was
+  unbound, and the builder raised `UnboundLocalError`. `Pipeline.run` caught it
+  and marked the job **FAILED with no candidates**, so a one-line bug presented as
+  "sourcing is broken". `singles` is now bound unconditionally, and when a title
+  has no distinctive noun left the ask variants stand on the strongest single
+  skill rather than emitting a bare `"build"` that would match the whole web.
+  Also fixed en route: `_title_variants("Engineer")` returned
+  `["Engineer", " Engineer"]` — the same word twice, differing by a leading space,
+  so the tightest budget in the module was paying three words to render
+  `(Engineer OR Engineer)`; a single title variant no longer gets parentheses at
+  all. And the LLM path bypassed the builder entirely, using the model's own
+  `boolean_queries` verbatim — the model does not count words either, so
+  configuring an API key would have reintroduced exactly this truncation.
+  LLM-supplied queries now go through `fit_external_query` (a parenthesis-aware
+  splitter, then the same budget), are deduped after fitting, and the builder
+  still runs so the Tier-2 cascade exists on that path too, which it previously
+  did not.
+  31 new tests in `tests/test_query_budget.py`, led by the one assertion that
+  would have caught all of this — every generated query is within the budget,
+  across nine title shapes that each expand through a different branch — plus
+  tests pinning the trade-offs (location survives, the job-board negative
+  survives, the fourth skill group is what goes), the generic-title crash for four
+  titles, and the LLM path. Same JD, after: 31, 30, 31, 30, 30, 30, 17, 31 words.
+  307 tests, ruff clean, pyright clean, `tsc --noEmit` clean.
+- [x] **E3 + E6 + E7 (with E4) — unlisted cities, positive country markers, and eight slots holding eight real searches.**
+
+  Three findings that turned out to be one story: the search was quietly asking a
+  narrower question than we thought, and excluding real candidates while doing it.
+
+  **E6 — an unlisted city lost its whole safety net.** `_location_strategy` knew
+  16 cities. Every other place on earth — Ahmedabad, Jaipur, Coimbatore, Kochi,
+  Indore, Nagpur — came back with `country_context: None` and
+  `allow_no_location_fallback: False`. That meant no Tier-2 cascade existed at
+  all, and the one Tier-1 query demanded the literal city string appear on the
+  profile. A Kochi engineer whose LinkedIn location reads "Kerala, India" was
+  invisible, and nothing in the run said so — the job just came back short.
+
+  Fixed with `CITY_COUNTRY_HINTS`, a ~130-entry city→country map (heavy India
+  coverage, plus US/UK/EU/Gulf/APAC/LatAm/Africa). These cities need no alias
+  expansion; they only need to know where they are. Matching is longest-key-first
+  and word-bounded, so "Navi Mumbai" is not resolved by "Mumbai", "Greater
+  Noida" is not resolved by "Noida", and "Goalpara" is not resolved by "Goa".
+  Listed cities still match first, so "Bangalore" keeps bringing "Bengaluru"
+  with it. `_location_strategy` now has four cases in order of how much it
+  knows: listed city (aliases + country), hinted city (own name + country), bare
+  country name (country only — and it now keeps its fallback, since there is no
+  city to drop), and genuinely unknown (literal string, no fallback).
+  `_heuristic_parse` consults the hint map too, so a JD naming only Coimbatore
+  no longer parses with no location at all.
+
+  Found while testing: a headline like `Senior ML Engineer — Ahmedabad, Gujarat`
+  put the city *inside the title*, because the em dash was not in the
+  clause-separator list. The city then reached Google as a quoted phrase no
+  profile contains, costing ~5 words of the tightest budget in the module, on
+  every single query. Em dash, pipe and interpunct added.
+
+  **E7 — the Tier-2 negatives excluded the people we wanted.** Tier-2 dropped
+  the city and instead negated nine other countries to "keep results local". But
+  `-"United States"` fires on a Bangalore engineer who did a US master's, lists a
+  US employer, or writes "distributed teams across the United States" — none of
+  which is evidence about where they live. It also spent ~11 words of a 32-word
+  budget to do it, and ranked last in the drop order, so half the time the
+  budget threw the location signal away entirely. Replaced with
+  `_country_positive_group`: one bucket, ≤4 markers, `(India OR Bengaluru OR
+  Bangalore OR Mumbai)`. Same question, asked directly, in fewer words, and it
+  excludes nobody. `COUNTRY_MARKERS` grew from 9 countries to ~32 and now means
+  "location strings a profile in this country actually shows" rather than "things
+  to deny". The new bucket ranks at `RANK_COUNTRY_POS = 15`, beside the city
+  bucket — in Tier-2 it *is* the location signal, so it outranks the secondary
+  skill groups.
+
+  **E3 + E4 — eight paid slots, fewer than eight searches.** Every slot is a
+  billed SERP call. The dedupe-after-fitting from E1 already stopped paying twice
+  for byte-identical strings; what remained was the slot accounting. The ask-verb
+  variants ("hiring" + role noun, and three more) were appended at the end of the
+  core matrix, so whenever a JD had three or more skill groups — most JDs — the
+  structured cores filled all eight slots first and the ask variants were
+  computed and thrown away. They now go in their own list with
+  `ASK_RESERVED_SLOTS = 2` held back for them; a shared `assemble()` helper fills
+  the reservation, then hands any unused reserved slot back to the structured
+  list, so nothing is wasted and the precision query stays first (the pipeline
+  runs queries in order and stops when it has enough). `TIER1_QUERY_LIMIT` and
+  `TIER2_QUERY_LIMIT` are named constants now rather than an `8` and a `4`
+  buried in two loops.
+
+  44 new tests in `tests/test_location_strategy.py`, covering: twelve unlisted
+  cities resolving to the right country; "Kochi, Kerala" and "Ahmedabad
+  (Hybrid)" as JDs actually write them; longest-first and word-boundary matching;
+  a listed city keeping its aliases; bare countries; genuinely unknown places;
+  Remote/Hybrid not being places; the em-dash headline; Tier-2 asking for India
+  positively and containing no `-"United States"`; the country group staying
+  under what the negatives cost; ask variants actually reaching a tier; the
+  reservation not leaving slots empty; and the ≤31-word invariant re-asserted
+  across every kind of location. 351 tests, ruff clean, pyright clean,
+  `tsc --noEmit` clean.
+
+  Left for later, deliberately: **E2** (stop AND-ing four skill groups) needs a
+  real yield comparison, not a guess. **E8** (Tier-2 gates on result count, not
+  quality) waits for B1's snippet scoring. **E9** (Exa gets an operator-stripped
+  Boolean string instead of a natural-language query) belongs with the provider
+  work.
+- [x] **A1 + B1 + B2 + B4 — read the free data first, then spend the money in the right order.**
+
+  Four findings, one mechanism. The run was buying information it had already been
+  given, and nothing capped how much of it it bought.
+
+  **A1 — nine out of every ten search credits were thrown away.** Serper (and
+  every other SERP provider) bills per *request*, not per result, and accepts up
+  to 100 results in one. `xray_max_results` was 10. The same five credits that
+  returned ~50 URLs now return ~500. It is one integer, and on its own it would
+  have multiplied the bill rather than the yield — which is what the other three
+  findings are for. `people_max_results` went 10 → 25 for the same reason.
+
+  **B1 — the data that decides relevance was free, discarded, then bought back.**
+  Every SERP result already carries a `title` and a `snippet`, and for a LinkedIn
+  result those two fields hold the name, the headline and usually the location.
+  The pipeline read neither. Every discovered URL got a paid profile fetch, then a
+  contact waterfall, an LLM summary and an embedding — and the fit score was
+  computed at step 6 of 8, *after* all of it. New `app/services/prescreen.py`
+  scores title + snippet against the JD's skills using the same keyword-overlap
+  shape as the real fit score, so the cheap ranking and the expensive one do not
+  disagree, and `_profile_candidates` now walks the ranked list.
+
+  The mechanism is **ordering, not exclusion**, and that is deliberate throughout.
+  A snippet is a fragment — "500+ connections · See who you know" is a fact about
+  LinkedIn's truncation, not about the person — and E7 already taught this
+  codebase what happens when a fragment is treated as proof. Nothing is dropped;
+  `len(records)` in equals `len(records)` out, and that invariant has its own
+  test. Records with no snippet at all are tracked separately from records that
+  had one and showed nothing, because "we were told nothing" must not be scored
+  as "no overlap". Free records (people-provider, GitHub) sort ahead of ones
+  needing a paid fetch, since profiling them costs nothing.
+
+  **B2 — the location check ran after everything it could have saved.**
+  `matches_location` was called on the *fetched* profile: one Exa call, one
+  waterfall, one summary and one embedding after the snippet had already said
+  "Seattle, Washington". Now `prescreen.location_conflict` demotes at discovery,
+  on two conditions that must both hold — some country is identifiable in the
+  text, *and* the required country is nowhere in it. The post-fetch check stays as
+  the decision on real data. New `location.countries_in()` collects every country
+  in a blob rather than stopping at the first, because a snippet can name a city,
+  a country, an employer's head office and a university in one sentence.
+
+  **B4 — nothing capped a run.** `max_candidates_per_run: 60` and
+  `max_paid_fetches_per_run: 45`, two separate allowances because a
+  people-provider record is already-structured data and a GitHub hit is one cheap
+  REST call; neither should be locked out because the browser budget is gone. So
+  the fetch cap `continue`s rather than `break`s. A run that stops on budget logs
+  that it did, since otherwise it is indistinguishable from a run that found
+  nobody. `prescreen_min_score` defaults to 0 — the pre-screen must not become a
+  silent filter by default.
+
+  **Two bugs found by writing the tests, both worse than the features.**
+  `"in"` was in the country-alias table in lower case, so *every* string
+  containing the English preposition resolved to India — "Based in Seattle,
+  Washington" included. The location check was quietly useless in both directions:
+  no foreign profile ever looked like a conflict, and no Indian role could be told
+  apart from anywhere else. `"us"` had the same problem ("join us at Acme"). Both
+  are genuine country codes when they arrive as one — "Bengaluru, IN" is a real
+  location field — so they are kept and gated on capitalisation in the original
+  text via `AMBIGUOUS_ALIASES`, not deleted.
+  Second: `alembic/env.py` called `fileConfig()` without
+  `disable_existing_loggers=False`, which sets `disabled = True` on every logger
+  not named in `alembic.ini`. Harmless when `alembic upgrade` is its own process;
+  in-process — how the migration tests run it — one upgrade left
+  `app.services.*` permanently silent for the rest of the session. It surfaced as
+  the new budget-log assertions passing alone and failing in the full suite. A
+  run's log is the only account of what it chose to spend money on.
+
+  48 tests across `tests/test_prescreen.py` (35: scoring, the unscoreable/no-overlap
+  distinction, `needs_paid_fetch`, both conflict conditions, remote roles, stable
+  ordering, the nothing-is-dropped invariant, the `IN`/`US` cases) and
+  `tests/test_run_budget.py` (13, database-backed: the ceiling stops the loop, a
+  ceiling of 0 still profiles one, budget stops are not counted as fetch failures,
+  the progress bar still reaches 95%, the fetch allowance caps fetches while a
+  free record behind six exhausted URLs still lands, and the two-slot run profiles
+  the two best snippets rather than the first two Google listed), plus one in
+  `tests/test_migrations.py` pinning the logger fix. 403 tests, ruff clean,
+  pyright clean, `tsc --noEmit` clean.
+
+  Now unblocked by B1: **E8** — Tier-2 currently decides whether to cascade on raw
+  result count, and snippet scoring means it can gate on *scored* yield instead.
+- [x] **A2–A5 — run every query, buy each profile once, batch GitHub.**
+
+  Four findings, one theme: the run was paying for work it then threw away.
+
+  **A2 — three of eight paid-for searches were discarded every run.** The parser is
+  instructed to produce exactly eight Boolean X-Ray queries and is billed for all
+  eight whether they run or not; `linkedin_xray_queries` was 5. Worse than the
+  waste: `queries[:limit]` took the *first* five, not the best five, and the builder
+  orders its output deliberately — the precision query first, the recall bets last —
+  so the three deliberately-broad queries that exist to catch what the narrow ones
+  miss were exactly the three never run. Now 8 (`config.py`, `.env`,
+  `.env.example`; a pydantic default is inert while `.env` names the same key, so
+  all three must move together).
+
+  `run_xray_queries` also logs per-query yield: results returned, and `new` — URLs
+  this query contributed that no earlier query had. That second number is the one
+  that matters. A query returning 40 results of which 0 are new is a paid request
+  that bought nothing, and there was previously no way to tell it apart from a
+  query that carried the run. E8 and 4.8's adaptive budget both need this signal.
+
+  **A3 — Exa was billed twice for every LinkedIn profile.** `/search` returns page
+  contents alongside the results for the same credit. `_serp_exa` was asking for
+  the contents, truncating them to a 300-character snippet, and dropping the rest —
+  and the pipeline's next move for each LinkedIn URL was a `/contents` call for the
+  very same profile. Two billed calls, one person, the second one buying text the
+  first had already handed over. Now the search call asks for 8000 characters
+  (`EXA_SEARCH_TEXT_CHARS`, matching what the embedder truncates to, so nothing
+  that gets used is left behind), keeps it as `full_text` beside the unchanged
+  300-char snippet the pre-screen reads, and `route_and_fetch_profile` returns that
+  text instead of fetching. Both places that count money were taught the reuse is
+  free: `prescreen.needs_paid_fetch` returns False for a record carrying text, and
+  the pipeline's `paid_fetches` counter does not decrement the allowance for a
+  no-op fetch — otherwise the saving would have shrunk the run's own budget.
+
+  **A4 — the people-provider queries described almost nobody.** `" ".join(skills[:6])`
+  sent "Python FastAPI Django AWS Docker Kubernetes" as one keyword string, asking
+  for a person matching all six at once, and spent the entire per-run limit finding
+  out they don't exist. Now one query per skill *cluster* from the JD's own skill
+  matrix, where interchangeable skills already sit together — role title first
+  (a people provider matches on job title far better than on a pile of
+  technologies), then two or three skills from one cluster. Capped at four queries,
+  since the per-run limit is 25 and more than four leaves too few slots each to
+  justify a request. Per-query dedupe on canonical URL, per-query error isolation
+  so one provider failure does not lose the rest, and the run limit still enforced.
+
+  **A5 — twenty round trips to enrich twenty users.** The GitHub search API returns
+  only `login` and `html_url`; the name, bio, company and location that stop
+  candidates appearing as raw usernames need the full profile, and REST needs one
+  request per user. New `fetch_users` takes them in a single GraphQL request with an
+  aliased field per login (chunked at 100, GitHub's node limit for this shape), and
+  the pipeline batches before the profiling loop rather than inside it — covering
+  only the records the run ceiling can actually reach, so a run profiling 60 of 400
+  does not enrich all 400. Three details that matter: GraphQL aliases cannot start
+  with a digit or contain a hyphen and a login can do both, so the alias is the
+  position (`u0`, `u1`) and the login stays in the argument; GitHub answers 200 with
+  *partial* data, putting one bad login in `errors` and `null` in its alias while
+  the rest resolve, so those are kept rather than discarded with the batch; and the
+  nodes are translated back into REST field names (`html_url`, `blog`,
+  `public_repos`) so the batching is invisible to the normalizer, the talent-pool
+  classifier and the stored `github_meta` blob. No token means no GraphQL, so that
+  path falls back to the per-user REST calls rather than returning nobody.
+
+  **One bug found by the tests.** LinkedIn serves the same profile from a regional
+  subdomain depending on where the search engine answering was located, so
+  `in.linkedin.com/in/x`, `uk.linkedin.com/in/x` and `linkedin.com/in/x` are one
+  person — and `canonical_url` treated them as three. Indian-market X-Ray searches
+  return the `in.` form constantly, which is to say the most common result shape in
+  this product's main market was arriving as two candidates and being paid for
+  twice. Collapsed to the bare domain, and not generalised to other hosts:
+  `gist.github.com` genuinely is not `github.com`.
+
+  59 new tests. `tests/test_xray.py` (13 — every query within the limit runs, the
+  limit is still a limit, per-query yield including the zero-new case, the query and
+  scope recorded on each record, URL shapes of one profile collapsing to one
+  record); `tests/test_github_source.py` (18 — one request for many users, REST-shaped
+  payload, a hyphen-and-digit login, chunking past the node limit, one bad login not
+  losing the others, non-200/non-JSON/network failure returning nothing rather than
+  raising, the no-token REST fallback); `tests/test_discovery_batching.py` (19 —
+  A4's per-cluster queries and their caps, the thin-JD and title-only fallbacks,
+  one failing query not losing the others, A5's single batch and its ceiling, the
+  per-user fallback for a login the batch missed, and A3 at pipeline level: text
+  from the search call is not fetched again and does not spend the allowance);
+  plus 3 in `tests/test_providers.py`, 4 in `tests/test_fetcher.py` and 2 in
+  `tests/test_urls.py`. Six stubs in `tests/test_pipeline_guards.py` widened for
+  `route_and_fetch_profile`'s new `record` argument. 462 tests, ruff clean, pyright
+  clean, `tsc --noEmit` clean.
+
+  Still open from this group: **E9** — `_exa_keyword_query` strips `site:`,
+  AND/OR/NOT, `-negations` and parens, so Exa gets a flattened version of a query
+  the parser wrote precisely.
+- [x] **1.1 / 1.2 + C — parallelism, shared clients, batching.**
+
+  Six changes, one theme: the profiling loop did everything one candidate at a
+  time, opened a fresh network connection for every single call, and re-fetched
+  or re-computed things it already had. Together they were the reason a run that
+  should take a couple of minutes took much longer and cost more.
+
+  **1.1 / 1.2 — profile candidates in concurrent waves instead of one by one.**
+  The old loop fetched a profile, waited, scored it, waited, wrote it, then
+  started the next person — so every network round trip was time the whole run
+  spent idle. Now the loop gathers candidates into waves of `PIPELINE_CONCURRENCY`
+  (default 8) and does all of a wave's read-only network work at once
+  (`asyncio.gather`), then writes that wave's results to the database one at a
+  time. The split is deliberate and load-bearing: the async database session is a
+  single connection and is *not* safe to share across concurrent tasks, so the
+  network fan-out is parallel while the writes stay serial. A run profiling 60
+  candidates now overlaps 60 fetches into roughly 8 waves rather than 60 sequential
+  stalls. The per-run candidate ceiling and the paid-fetch budget are still
+  enforced — a wave is sized to `min(concurrency, remaining ceiling)`, and the
+  paid-fetch count is charged before a wave launches so the budget can't be
+  overrun mid-wave.
+
+  **C1 — one shared connection per service, not a new one per call.** Every
+  provider call was opening its own `httpx.AsyncClient`, doing a TLS handshake,
+  making one request, and throwing the connection away — dozens of times a run.
+  New `app/core/http.py` keeps a small pool of reusable clients, one per "family"
+  of service (people providers, email verifiers, Exa, Serper, Bing, GitHub,
+  Gravatar), so requests to the same service reuse a warm, keep-alive connection.
+  The pool is keyed by `(event-loop id, family)` so a client built on a loop that
+  has since closed is never handed out again — that exact mismatch is the classic
+  "Event loop is closed" crash, and the key prevents it. `providers.py`,
+  `fetcher.py`, `github_source.py` and `waterfall.py` were all moved onto the pool
+  (timeouts became per-request arguments), and `main.py` closes the pool on
+  shutdown, before the database engine is disposed, because the clients live on
+  that same loop.
+
+  **C2 — one browser per run when a browser is available.** The optional Crawl4AI
+  fetcher was starting and tearing down a headless browser for each page it
+  scraped. New `open_shared_crawler()` starts one browser at the top of the
+  profiling run and hands it to every fetch that needs it, closing it once at the
+  end — and yields `None` (no browser, no error) when Crawl4AI isn't installed, as
+  it isn't in local development, so the graceful-degradation path is unchanged.
+
+  **C3 — embed a whole wave in one call.** Turning candidate text into embedding
+  vectors was one API call per candidate. A wave's texts now go through
+  `build_embeddings_with_flag` in a single batched call, so 8 candidates cost one
+  round trip instead of eight.
+
+  **C4 — reuse the job's skill embedding instead of recomputing it every run.**
+  The job description's skills are embedded to score candidates against; that
+  vector was rebuilt on every run even though the skills rarely change. It's now
+  stored on the job row (migration `0009`) with a fingerprint of the skills text,
+  and reused whenever the fingerprint matches — only real API-generated vectors are
+  cached, never the offline fallback, so a cached vector is always a genuine one.
+
+  **C5 — load the talent-pool skill cards once, not per candidate.** The
+  classifier's skill cards were being read from the database inside the per-candidate
+  loop. They're now loaded once before the loop and passed in.
+
+  **One bug found by the tests.** After the rewrite, the "run budget reached" log
+  line stopped firing when it was the *candidate ceiling* (not the paid-fetch
+  budget) that ended the loop, because candidates past the cut-off were never
+  counted as skipped. Fixed by adding the remaining unprocessed records to the
+  skipped count after the wave loop, so the log reflects reality again.
+
+  New `tests/test_http_pool.py` (6 — same family returns the same client, different
+  families get different ones, a closed client is rebuilt, a client from another
+  event loop is never reused, `aclose_all` empties the pool, and `client_ctx` keeps
+  the pooled client open on exit). Existing fetch stubs across
+  `test_run_budget.py`, `test_pipeline_guards.py` and `test_discovery_batching.py`
+  were widened to accept the new shared-`crawler` argument. 468 tests, ruff clean,
+  pyright clean, `tsc --noEmit` clean. **Uncommitted** — batched with the wider
+  performance work pending the user's commit decision.
 - [ ] D — fit-scoring accuracy and tagged embeddings
 - [ ] 2.1 + 2.4 — HNSW index and filter-before-limit
 - [ ] 4.1 — search the internal pool before spending API calls
@@ -1031,7 +1626,16 @@ Each item is independently useful, so nothing sits half-finished.
 
 ## Decisions (confirmed 2026-08-14)
 
-**Mail provider: Google.** Use the Gmail API via OAuth (not SMTP/IMAP) — one
+**Mail provider: Resend (revised 2026-08-14).** Supersedes the Gmail-OAuth
+decision below. The user asked for a Resend key slot, which settles it. Resend
+needs one API key and a domain verified by DNS; mail goes out as
+you@your-domain, so replies land wherever that domain's MX points. Free tier is
+3,000 a month / 100 a day. It sends but does not read, so automatic reply capture
+(3.3) needs a separate mechanism — Resend inbound webhooks, or IMAP on the
+mailbox the domain delivers to. Decide that when 3.3 is built, not now.
+
+**Mail provider: Google (superseded).** Use the Gmail API via OAuth (not
+SMTP/IMAP) — one
 consent flow covers both sending and reading, and reading is what makes
 automatic reply capture and LinkedIn notification detection work. Needs a Google
 Cloud project with the Gmail API enabled and OAuth credentials; the `gmail.send`

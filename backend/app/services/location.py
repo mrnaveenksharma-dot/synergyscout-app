@@ -66,6 +66,14 @@ COUNTRY_ALIASES: dict[str, str] = {
     "serbia": "Serbia", "bulgaria": "Bulgaria", "hungary": "Hungary",
 }
 
+# Two-letter aliases that are also ordinary English words, and so cannot be
+# trusted in lower case. "in" is the preposition in "Based in Seattle" — which
+# made `country_of` answer "India" for a Seattle profile — and "us" is the
+# pronoun in "join us". Both are still real country codes when they arrive as
+# one ("Bengaluru, IN"), so they are kept and gated on capitalisation in the
+# original text rather than deleted.
+AMBIGUOUS_ALIASES: frozenset[str] = frozenset({"in", "us"})
+
 
 def _normalize(value: str | None) -> str:
     if not value:
@@ -73,15 +81,29 @@ def _normalize(value: str | None) -> str:
     return re.sub(r"\s+", " ", value.strip().lower()).strip().strip(",")
 
 
+def _alias_hit(alias: str, loc: str, raw: str) -> bool:
+    """Whether ``alias`` really names a country in this text.
+
+    ``loc`` is the lower-cased text and ``raw`` the original. The distinction
+    only matters for `AMBIGUOUS_ALIASES`, where the case is the entire signal.
+    """
+    if not re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", loc):
+        return False
+    if alias in AMBIGUOUS_ALIASES:
+        return bool(re.search(rf"(?<![A-Za-z0-9]){alias.upper()}(?![A-Za-z0-9])", raw))
+    return True
+
+
 def country_of(location: str | None) -> str | None:
     """Resolve a location string to a canonical country name, or None."""
     loc = _normalize(location)
     if not loc:
         return None
+    raw = location or ""
 
     # Exact/partial country alias hit anywhere in the string.
     for alias, country in COUNTRY_ALIASES.items():
-        if re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", loc):
+        if _alias_hit(alias, loc, raw):
             return country
 
     # City hit (Indian cities map to India, others to their country).
@@ -97,6 +119,32 @@ def country_of(location: str | None) -> str | None:
 def constraint_country(constraint: str | None) -> str | None:
     """Country implied by the user's location constraint (Bangalore -> India)."""
     return country_of(constraint)
+
+
+def countries_in(text: str | None) -> set[str]:
+    """Every country identifiable in a free-text blob.
+
+    ``country_of`` answers "which country is this location string?" and stops at
+    the first hit, which is right for a candidate's location field. A SERP
+    snippet is not a location field: it is a sentence that may name a city, a
+    country, an employer's headquarters and a university, and the pre-screen
+    needs to know whether the required country appears *anywhere* in it before
+    concluding the person is somewhere else. So this collects all of them.
+    """
+    loc = _normalize(text)
+    if not loc:
+        return set()
+    raw = text or ""
+    found: set[str] = set()
+    for alias, country in COUNTRY_ALIASES.items():
+        if _alias_hit(alias, loc, raw):
+            found.add(country)
+    for city, country in CITY_TO_COUNTRY.items():
+        if re.search(rf"(?<![a-z0-9]){re.escape(city)}(?![a-z0-9])", loc):
+            found.add(country)
+    if any(re.search(rf"(?<![a-z0-9]){re.escape(c)}(?![a-z0-9])", loc) for c in INDIAN_CITIES):
+        found.add("India")
+    return found
 
 
 def matches_location(candidate_location: str | None, constraint: str | None) -> bool:

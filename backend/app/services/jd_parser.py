@@ -52,9 +52,10 @@ SKILL_LEXICON: dict[str, list[str]] = {
     ],
 }
 
-# Structured city -> aliases + country context, so the Boolean engine can
-# build a Tier-1 city-scoped query AND a Tier-2 catch-all that never requires
-# a specific city on the profile (silent-exclusion fix).
+# Cities that get full alias expansion and a Tier-1 city-scoped bucket. Kept to
+# the handful where the aliases genuinely matter (Bangalore/Bengaluru,
+# Mumbai/Bombay, the Delhi NCR sprawl) — every other city is still handled, via
+# CITY_COUNTRY_HINTS below, it just searches on its own name.
 CITY_LOCATIONS: dict[str, dict[str, Any]] = {
     "Bangalore": {"aliases": ["bangalore", "bengaluru", "greater bangaluru"], "country": "India"},
     "Mumbai": {"aliases": ["mumbai", "bombay"], "country": "India"},
@@ -74,19 +75,118 @@ CITY_LOCATIONS: dict[str, dict[str, Any]] = {
     "Toronto": {"aliases": ["toronto"], "country": "Canada"},
 }
 
-# Country -> profile-location markers used as Tier-2 negative exclusions.
-# Every marker from OTHER countries is negated so Tier-2 stays region-relevant
-# without demanding a city name.
+# City -> country for cities that are NOT in CITY_LOCATIONS (E6). Without this,
+# a JD for Ahmedabad or Coimbatore or Kochi got no country context at all, so the
+# Tier-2 fallback had nothing region-relevant to search on and the single Tier-1
+# query demanded the literal city string on the profile — which silently excluded
+# every candidate who writes only "India" or a neighbouring city in their
+# location field. These need no alias expansion; they just need to know where
+# they are.
+CITY_COUNTRY_HINTS: dict[str, str] = {
+    # India — the widest coverage, since this is the primary hiring market.
+    "ahmedabad": "India", "jaipur": "India", "coimbatore": "India",
+    "kochi": "India", "cochin": "India", "trivandrum": "India",
+    "thiruvananthapuram": "India", "indore": "India", "bhopal": "India",
+    "nagpur": "India", "lucknow": "India", "kanpur": "India",
+    "chandigarh": "India", "mohali": "India", "mysore": "India",
+    "mysuru": "India", "mangalore": "India", "vizag": "India",
+    "visakhapatnam": "India", "vadodara": "India", "baroda": "India",
+    "surat": "India", "nashik": "India", "thane": "India",
+    "navi mumbai": "India", "faridabad": "India", "ghaziabad": "India",
+    "bhubaneswar": "India", "patna": "India", "guwahati": "India",
+    "dehradun": "India", "raipur": "India", "madurai": "India",
+    "tiruchirappalli": "India", "trichy": "India", "salem": "India",
+    "vijayawada": "India", "warangal": "India", "goa": "India",
+    "panaji": "India", "udaipur": "India", "jodhpur": "India",
+    "amritsar": "India", "ludhiana": "India", "jalandhar": "India",
+    "rajkot": "India", "aurangabad": "India", "kolhapur": "India",
+    "hubli": "India", "belgaum": "India", "pondicherry": "India",
+    "puducherry": "India", "shimla": "India", "srinagar": "India",
+    "jammu": "India", "ranchi": "India", "jamshedpur": "India",
+    "siliguri": "India", "durgapur": "India", "asansol": "India",
+    "gandhinagar": "India", "noida extension": "India", "greater noida": "India",
+    # Elsewhere — the cities most likely to appear in a JD this tool sees.
+    "boston": "United States", "chicago": "United States",
+    "los angeles": "United States", "san jose": "United States",
+    "denver": "United States", "atlanta": "United States",
+    "washington": "United States", "portland": "United States",
+    "san diego": "United States", "dallas": "United States",
+    "houston": "United States", "miami": "United States",
+    "phoenix": "United States", "philadelphia": "United States",
+    "manchester": "United Kingdom", "birmingham": "United Kingdom",
+    "edinburgh": "United Kingdom", "glasgow": "United Kingdom",
+    "bristol": "United Kingdom", "leeds": "United Kingdom",
+    "cambridge": "United Kingdom", "oxford": "United Kingdom",
+    "munich": "Germany", "hamburg": "Germany", "frankfurt": "Germany",
+    "cologne": "Germany", "stuttgart": "Germany",
+    "amsterdam": "Netherlands", "rotterdam": "Netherlands",
+    "utrecht": "Netherlands", "eindhoven": "Netherlands",
+    "paris": "France", "lyon": "France", "toulouse": "France",
+    "vancouver": "Canada", "montreal": "Canada", "ottawa": "Canada",
+    "calgary": "Canada", "waterloo": "Canada",
+    "sydney": "Australia", "melbourne": "Australia", "brisbane": "Australia",
+    "perth": "Australia", "canberra": "Australia",
+    "abu dhabi": "UAE", "sharjah": "UAE", "riyadh": "Saudi Arabia",
+    "jeddah": "Saudi Arabia", "doha": "Qatar", "manama": "Bahrain",
+    "kuala lumpur": "Malaysia", "jakarta": "Indonesia",
+    "manila": "Philippines", "bangkok": "Thailand",
+    "ho chi minh city": "Vietnam", "hanoi": "Vietnam",
+    "tokyo": "Japan", "osaka": "Japan", "seoul": "South Korea",
+    "hong kong": "Hong Kong", "shanghai": "China", "beijing": "China",
+    "tel aviv": "Israel", "dublin": "Ireland", "zurich": "Switzerland",
+    "geneva": "Switzerland", "vienna": "Austria", "stockholm": "Sweden",
+    "oslo": "Norway", "copenhagen": "Denmark", "helsinki": "Finland",
+    "warsaw": "Poland", "krakow": "Poland", "prague": "Czechia",
+    "lisbon": "Portugal", "madrid": "Spain", "barcelona": "Spain",
+    "milan": "Italy", "rome": "Italy", "istanbul": "Turkey",
+    "cairo": "Egypt", "lagos": "Nigeria", "nairobi": "Kenya",
+    "cape town": "South Africa", "johannesburg": "South Africa",
+    "sao paulo": "Brazil", "mexico city": "Mexico",
+    "buenos aires": "Argentina", "santiago": "Chile", "bogota": "Colombia",
+    "auckland": "New Zealand", "wellington": "New Zealand",
+    "colombo": "Sri Lanka", "dhaka": "Bangladesh", "kathmandu": "Nepal",
+    "karachi": "Pakistan", "lahore": "Pakistan", "islamabad": "Pakistan",
+}
+
+# Country -> the location strings a profile in that country actually shows (E7).
+# Used as a POSITIVE OR-group in the Tier-2 catch-all: "somewhere in India"
+# rather than "not in any of nine other countries". The old negative form was
+# self-defeating — a Bangalore engineer who did a US master's, lists a US
+# employer, or writes "distributed teams across the United States" was excluded
+# by -"United States" — and it spent ~11 words of the 32-word budget to do it.
 COUNTRY_MARKERS: dict[str, list[str]] = {
+    "India": ["India", "Bengaluru", "Bangalore", "Mumbai", "Delhi", "Hyderabad", "Pune", "Chennai"],
     "United States": ["United States", "USA", "California", "New York", "San Francisco", "Texas", "Seattle", "Austin"],
     "United Kingdom": ["United Kingdom", "London", "England", "UK"],
     "Germany": ["Germany", "Berlin", "Munich", "Hamburg"],
     "Singapore": ["Singapore"],
-    "UAE": ["Dubai", "Abu Dhabi"],
-    "Canada": ["Canada", "Toronto", "Vancouver"],
+    "UAE": ["Dubai", "Abu Dhabi", "United Arab Emirates"],
+    "Canada": ["Canada", "Toronto", "Vancouver", "Montreal"],
     "Australia": ["Australia", "Sydney", "Melbourne"],
     "Netherlands": ["Netherlands", "Amsterdam"],
     "France": ["France", "Paris"],
+    "Ireland": ["Ireland", "Dublin"],
+    "Switzerland": ["Switzerland", "Zurich", "Geneva"],
+    "Japan": ["Japan", "Tokyo"],
+    "South Korea": ["South Korea", "Seoul"],
+    "Israel": ["Israel", "Tel Aviv"],
+    "Poland": ["Poland", "Warsaw", "Krakow"],
+    "Spain": ["Spain", "Madrid", "Barcelona"],
+    "Brazil": ["Brazil", "Sao Paulo"],
+    "Mexico": ["Mexico", "Mexico City", "Guadalajara"],
+    "Philippines": ["Philippines", "Manila"],
+    "Malaysia": ["Malaysia", "Kuala Lumpur"],
+    "Indonesia": ["Indonesia", "Jakarta"],
+    "Vietnam": ["Vietnam", "Ho Chi Minh City", "Hanoi"],
+    "Pakistan": ["Pakistan", "Karachi", "Lahore"],
+    "Sri Lanka": ["Sri Lanka", "Colombo"],
+    "Bangladesh": ["Bangladesh", "Dhaka"],
+    "Saudi Arabia": ["Saudi Arabia", "Riyadh"],
+    "Qatar": ["Qatar", "Doha"],
+    "Nigeria": ["Nigeria", "Lagos"],
+    "Kenya": ["Kenya", "Nairobi"],
+    "South Africa": ["South Africa", "Cape Town", "Johannesburg"],
+    "New Zealand": ["New Zealand", "Auckland"],
 }
 
 # Common noise that should never match a real hire for a professional role.
@@ -184,6 +284,68 @@ JOB_BOARD_NEGATIVES = [
     '-inurl:"/jobs/"',
     '-intitle:"hiring"',
 ]
+
+# --------------------------------------------------------------------------
+# Google's query word budget (E1).
+#
+# Google reads about the first 32 words of a query and silently discards the
+# rest — no error, no warning, just a narrower search than the one we wrote.
+# Several caps in this module were chosen "to stay inside the budget" but
+# nothing ever added them up, so the flagship query was 66 words: the location
+# bucket, every negative and three of four skill groups sat in the discarded
+# tail. Enforced now by _fit_to_budget, which drops whole buckets by priority
+# until the query fits, and by a test that asserts the invariant.
+# --------------------------------------------------------------------------
+QUERY_WORD_BUDGET = 32
+# xray_search prepends "site:linkedin.com/in/" to every query it runs, and that
+# operator counts against the same budget. Reserve it here so the builder's
+# output is measured the way Google will measure it.
+SCOPE_RESERVE_WORDS = 1
+QUERY_BODY_BUDGET = QUERY_WORD_BUDGET - SCOPE_RESERVE_WORDS
+
+# Drop order once a query overflows: the higher the rank, the sooner that bucket
+# is sacrificed. RANK_HEAD is the bucket that gives the query its identity (the
+# title group, or whatever leads a title-less variant) and is never dropped.
+# Location and the job-board negative outrank the secondary skill groups on
+# purpose — a query that reaches Google with a fourth skill group but no city
+# and no -intitle:"jobs" is not the query we meant to ask. Ranks are spaced so
+# repeated buckets (the 2nd, 3rd, 4th skill group) can be ordered among
+# themselves without colliding with the next category.
+RANK_HEAD = 0
+RANK_LOCATION = 10
+# Tier-2's positive country group is that tier's location bucket — there is no
+# city in Tier-2, so this is the only thing keeping the search locally relevant.
+# It ranks beside RANK_LOCATION for the same reason: a catch-all query that
+# reaches Google with a fourth skill group but nothing tying it to the country
+# is not the query we meant to ask. (It replaced nine country negatives, which
+# ranked last of all and cost ~11 words — E7.)
+RANK_COUNTRY_POS = 15
+RANK_PRIMARY_SKILLS = 20
+RANK_JOB_BOARD_NEG = 30
+# Seniority is one word and does the same work as -intern -student -fresher put
+# together, so it outranks the JD exclusions.
+RANK_SENIORITY = 40
+RANK_JD_NEG = 50
+RANK_SECONDARY_SKILLS = 60
+RANK_EXTRA_JOB_BOARD_NEG = 80
+RANK_EXTRA_JD_NEG = 90
+
+# The title OR-group is narrowed rather than dropped when a query overruns (see
+# _fit_to_budget). Two phrasings is the floor: one is the literal JD title, the
+# second is the most common alternative headline for the same role, and below
+# that the OR-group stops earning its parentheses.
+HEAD_MIN_OR_TERMS = 2
+
+# How many searches each tier is allowed to spend. Every slot is a paid SERP
+# call, so a slot filled by a duplicate is money for nothing (E3).
+TIER1_QUERY_LIMIT = 8
+TIER2_QUERY_LIMIT = 4
+# Slots held back for the ask-verb variants ("hiring" + role noun and friends).
+# They used to be generated and then never reach a SERP: the structured cores
+# filled all eight slots first whenever the JD had three or more skill groups,
+# which is most JDs (E4). Two, not four — the ask phrasing is a recall bet, and
+# the structured queries are still where the precision lives.
+ASK_RESERVED_SLOTS = 2
 
 
 @dataclass
@@ -346,7 +508,7 @@ def _extract_role_title(raw_text: str) -> str:
             r"(?i)(senior|staff|lead|principal|junior|head of|director)?\s*"
             r"([a-z][\w\s&\-/+.]*?)\s*"
             r"(engineer|developer|scientist|architect|designer|manager|analyst|researcher|consultant)"
-            r"(?:\s*(?:\(|·|,|\||\n|$| with | at | for | in ))"
+            r"(?:\s*(?:\(|·|,|\||\n|—|–|$| with | at | for | in ))"
         ),
     ):
         m = re.search(pattern, first_line)
@@ -355,8 +517,13 @@ def _extract_role_title(raw_text: str) -> str:
             title = " ".join(parts)
             return title[:80]
 
-    # Fall back to the whole line, trimmed at a trailing clause.
-    title = re.split(r"(?i)\s+(?:with|at|for|in|–|-)\s+", first_line, maxsplit=1)[0]
+    # Fall back to the whole line, trimmed at a trailing clause. Em dash and
+    # pipe are here alongside the en dash because a headline like
+    # "Senior ML Engineer — Ahmedabad, Gujarat" is extremely common, and without
+    # them the city ended up inside the title — which then reached Google as a
+    # quoted phrase nobody's profile contains, and cost ~5 words of the 32-word
+    # budget to do it.
+    title = re.split(r"(?i)\s+(?:with|at|for|in|—|–|\||·|-)\s+", first_line, maxsplit=1)[0]
     return title[:80]
 
 
@@ -378,8 +545,22 @@ def _location_strategy(loc: str | None) -> dict[str, Any]:
 
     Returns ``{"target_cities": [...], "country_context": "India", ...}``.
     A city like "Bangalore" expands to its alias OR-group for Tier-1 and maps
-    to a country context ("India") for Tier-2's negative country exclusions.
+    to a country context ("India") that Tier-2 searches on positively.
     Remote/Hybrid/unknown resolve to an empty strategy (no location bucket).
+
+    Four cases, in order of how much the code knows about the place (E6):
+
+    1. A city in ``CITY_LOCATIONS`` — full alias expansion plus its country.
+    2. A city in ``CITY_COUNTRY_HINTS`` — its own name, plus its country. This
+       is the case that used to fail: an unlisted city (Ahmedabad, Coimbatore,
+       Kochi — most of the world) got no country context, so Tier-2 never fired
+       and the one Tier-1 query demanded that exact city string on the profile.
+       Anyone whose location field says only "India", or a neighbouring city,
+       was silently excluded.
+    3. A bare country name — no city bucket to build, but the country is known,
+       so Tier-2 has something to search on.
+    4. Genuinely unrecognised — search the literal string, no fallback. There is
+       nothing honest to widen to.
     """
     if not loc:
         return {
@@ -404,8 +585,29 @@ def _location_strategy(loc: str | None) -> dict[str, Any]:
                 "country_context": info["country"],
                 "allow_no_location_fallback": True,
             }
-    # A bare country or an unknown location: treat as a single target term with
-    # no Tier-2 city fallback (there is no city to drop).
+
+    # A bare country name: no city to search on, but Tier-2 can still work.
+    for country in COUNTRY_MARKERS:
+        if l == country.lower():
+            return {
+                "target_cities": [country],
+                "country_context": country,
+                "allow_no_location_fallback": True,
+            }
+
+    # An unlisted city we can still place on a map. "Kochi, Kerala, India" and
+    # "Ahmedabad (Hybrid)" both arrive here, so match on containment with a word
+    # boundary rather than equality — but only after the exact-match passes
+    # above, so a listed city is never shadowed by a substring.
+    hint = _country_for_city(l)
+    if hint:
+        return {
+            "target_cities": [loc.strip()],
+            "country_context": hint,
+            "allow_no_location_fallback": True,
+        }
+
+    # Genuinely unknown: the literal string, and no Tier-2 to widen into.
     return {
         "target_cities": [loc],
         "country_context": None,
@@ -413,23 +615,48 @@ def _location_strategy(loc: str | None) -> dict[str, Any]:
     }
 
 
-def _country_negatives(country: str) -> list[str]:
-    """Negative country markers for Tier-2 catch-all queries.
+def _country_for_city(lowered_loc: str) -> str | None:
+    """Look up the country for an unlisted city mentioned in ``lowered_loc``.
 
-    Negates every marker from countries OTHER than ``country`` so the query
-    stays locally relevant without requiring a city name on the profile. Only
-    the country-level marker per foreign country is used (city-level markers
-    are skipped) to conserve Google's ~32-word query budget.
+    Longest key first, so "navi mumbai" is not resolved by "mumbai" and
+    "greater noida" is not resolved by "noida". Word-boundary matched, so
+    "goa" does not fire on "Goalpara".
     """
-    negs: list[str] = []
-    for other, markers in COUNTRY_MARKERS.items():
-        if other.lower() == country.lower():
-            continue
-        m = markers[0]
-        term = f'-"{m}"' if " " in m else f"-{m}"
-        if term not in negs:
-            negs.append(term)
-    return negs
+    for city in sorted(CITY_COUNTRY_HINTS, key=len, reverse=True):
+        if re.search(rf"(?<![a-z]){re.escape(city)}(?![a-z])", lowered_loc):
+            return CITY_COUNTRY_HINTS[city]
+    for country in sorted(COUNTRY_MARKERS, key=len, reverse=True):
+        if re.search(rf"(?<![a-z]){re.escape(country.lower())}(?![a-z])", lowered_loc):
+            return country
+    return None
+
+
+def _country_positive_group(country: str, *, max_terms: int = 4) -> str:
+    """A positive OR-group of location markers for the Tier-2 catch-all (E7).
+
+    Replaces the old ``_country_negatives``, which negated one marker per
+    *other* country: nine terms, ~11 words of the 32-word budget, and
+    self-defeating. ``-"United States"`` excludes a Bangalore engineer who did a
+    US master's, lists a US employer, or writes "distributed teams across the
+    United States" — all common, none of them evidence about where the person
+    lives. Negating nine countries is a weak proxy for "in India"; asking for
+    India is the direct question, and costs a third of the words.
+
+    Capped at ``max_terms``: the country name plus its largest metros is where
+    the signal is, and Tier-2 still has to leave room for the skill groups.
+    """
+    markers = COUNTRY_MARKERS.get(country)
+    if not markers:
+        for name, terms in COUNTRY_MARKERS.items():
+            if name.lower() == country.lower():
+                markers = terms
+                break
+    if not markers:
+        return ""
+    kept = [_escape_term(m) for m in markers[:max_terms] if m]
+    if not kept:
+        return ""
+    return kept[0] if len(kept) == 1 else "(" + " OR ".join(kept) + ")"
 
 
 def _split_title_variants(
@@ -546,8 +773,14 @@ def _title_variants(title: str) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
     for v in [original, *variants]:
+        # Collapse internal whitespace before deduping. A bare role noun like
+        # "Engineer" has an empty qualifier, which produced " Engineer" — a
+        # different dict key from "Engineer", so the OR-group came out as
+        # "(Engineer OR Engineer)": a wasted term inside the tightest budget in
+        # the module.
+        v = " ".join(v.split())
         key = v.lower()
-        if key not in seen:
+        if v and key not in seen:
             seen.add(key)
             out.append(v)
     # Cap at 5 variants: each quoted multi-word title consumes ~3 words of
@@ -609,6 +842,113 @@ def _skill_or_groups(
     return groups
 
 
+def count_query_words(query: str) -> int:
+    """Count the query the way a SERP does: whitespace-separated tokens.
+
+    Operators, parentheses and negatives all count — Google does not give
+    ``-intitle:"jobs"`` a discount for being punctuation. A quoted phrase is
+    the one case where the count is arguable; each word inside the quotes is
+    counted separately, which is the conservative reading and the one the
+    caps elsewhere in this module were written against.
+    """
+    return len(query.split())
+
+
+def _or_terms(group: str) -> list[str]:
+    """Split a parenthesised OR-group back into its terms, or [] if not one."""
+    if not (group.startswith("(") and group.endswith(")") and " OR " in group):
+        return []
+    return [t for t in group[1:-1].split(" OR ") if t]
+
+
+def _narrow_or_group(group: str, keep: int) -> str:
+    """Return ``group`` with only its first ``keep`` OR terms.
+
+    Narrowing to one term drops the parentheses — ``(Engineer)`` and
+    ``Engineer`` search identically, and the two brackets are two characters of
+    noise in the tightest budget in the module.
+    """
+    terms = _or_terms(group)
+    if not terms or keep >= len(terms):
+        return group
+    kept = terms[: max(keep, 1)]
+    return kept[0] if len(kept) == 1 else "(" + " OR ".join(kept) + ")"
+
+
+def _fit_to_budget(buckets: list[tuple[int, str]], budget: int = QUERY_BODY_BUDGET) -> str:
+    """Assemble ``buckets`` into a query that fits inside ``budget`` words.
+
+    Each bucket is ``(rank, text)``. Whole buckets are dropped — highest rank
+    first — until the rendered string fits, because half a bucket is usually
+    worse than none: an OR-group with two of its four skills removed quietly
+    changes what the query requires, while a dropped group is a known trade.
+
+    The head is the exception, and it has to be. A 5-variant title group like
+    ``("Senior Machine Learning Engineer" OR "Senior ML Engineer" OR ...)`` is
+    25 words on its own, so dropping buckets around it leaves a query with a
+    title and nothing else — no skills, which is not a search for this job, and
+    byte-identical to the deliberately-broad title-only query further down the
+    matrix. Its variants are all names for the same role, so narrowing it to the
+    two closest phrasings costs far less than losing the primary skill group.
+    That is why the head is narrowed first, down to
+    ``HEAD_MIN_OR_TERMS``, before anything is dropped.
+
+    A head that still overruns the budget alone is narrowed to a single term and
+    then returned over-length rather than empty: a long query still searches for
+    the right thing in its first 32 words, an empty one searches for nothing.
+    """
+    kept = list(buckets)
+
+    def rendered() -> str:
+        return _render_buckets(kept)
+
+    # Stage 1: narrow the head OR-group before sacrificing whole buckets.
+    for i, (rank, text) in enumerate(kept):
+        if rank != RANK_HEAD or not _or_terms(text):
+            continue
+        total = len(_or_terms(text))
+        for keep in range(total - 1, HEAD_MIN_OR_TERMS - 1, -1):
+            if count_query_words(rendered()) <= budget:
+                break
+            kept[i] = (rank, _narrow_or_group(text, keep))
+        break
+
+    # Stage 2: drop buckets, worst rank first. The head never goes.
+    while kept and count_query_words(rendered()) > budget:
+        droppable = [b for b in kept if b[0] != RANK_HEAD]
+        if not droppable:
+            break
+        kept.remove(max(droppable, key=lambda b: b[0]))
+
+    # Stage 3: the head alone is over budget — narrow it as far as it goes.
+    if count_query_words(rendered()) > budget:
+        for i, (rank, text) in enumerate(kept):
+            if rank == RANK_HEAD and _or_terms(text):
+                kept[i] = (rank, _narrow_or_group(text, 1))
+                break
+
+    return rendered()
+
+
+def _render_buckets(buckets: list[tuple[int, str]]) -> str:
+    """Render buckets in their original order, preserving each one's joiner."""
+    parts: list[str] = []
+    for _rank, text in buckets:
+        text = text.strip()
+        if not text:
+            continue
+        if text.startswith(("AND ", "-")):
+            # Already carries its own joiner, or is a negative (bare, no AND).
+            parts.append(text)
+        else:
+            parts.append(f"AND {text}" if parts else text)
+    rendered = " ".join(parts)
+    # A dropped head-adjacent bucket can leave the string starting with AND.
+    while rendered.startswith("AND "):
+        rendered = rendered[4:]
+    return rendered.strip()
+
+
 def _build_boolean_queries(parsed: ParsedJob) -> list[str]:
     """Build precise Boolean X-Ray queries from the parsed job matrix.
 
@@ -632,14 +972,24 @@ def _build_boolean_queries(parsed: ParsedJob) -> list[str]:
         locally relevant without requiring a city name on the profile.
         Stored separately on ``ParsedJob.xray_queries_tier2`` so the caller
         can run Tier 1 first and only fall back when it comes up short.
+
+    Every query is assembled as a list of ranked buckets and passed through
+    ``_fit_to_budget``, so what leaves this function is what Google will
+    actually read (E1). Buckets are dropped whole, worst-ranked first; see
+    ``QUERY_WORD_BUDGET`` for why and ``RANK_*`` for the order.
     """
     skills = _dedupe_skills(parsed.skills)
     if not skills:
         skills = parsed.keywords
 
     # Title OR-group — the original plus synonym phrasings and industry titles.
+    # A single variant needs no OR-group; the parentheses would just be noise.
     title_variants = _title_variants(parsed.title)
-    title_group = "(" + " OR ".join(_escape_term(v) for v in title_variants) + ")"
+    escaped_titles = [_escape_term(v) for v in title_variants if v]
+    if len(escaped_titles) > 1:
+        title_group = "(" + " OR ".join(escaped_titles) + ")"
+    else:
+        title_group = escaped_titles[0] if escaped_titles else ""
 
     # Seniority AND term (skip when the title already carries it).
     if parsed.seniority and parsed.seniority.lower() in parsed.title.lower():
@@ -653,32 +1003,43 @@ def _build_boolean_queries(parsed: ParsedJob) -> list[str]:
     city_group = ""
     if target_cities:
         city_group = "(" + " OR ".join(_escape_term(c) for c in target_cities[:6]) + ")"
+    location_buckets = [(RANK_LOCATION, city_group)] if city_group else []
 
-    # Tier-2 country negatives (no city bucket, keep locally relevant).
+    # Tier-2's location bucket: a positive country group instead of a city (E7).
+    # One bucket, ~5 words, and it asks the question we actually mean ("is this
+    # person in India?") rather than nine separate denials about other places.
     country_context = strategy.get("country_context")
-    country_neg = ""
+    country_pos_buckets: list[tuple[int, str]] = []
     if country_context and strategy.get("allow_no_location_fallback", True):
-        negs = _country_negatives(country_context)
-        if negs:
-            country_neg = " " + " ".join(negs)
+        country_group = _country_positive_group(country_context)
+        if country_group:
+            country_pos_buckets.append((RANK_COUNTRY_POS, country_group))
 
     # Negatives: JD exclusions (quoted when multi-word) + job-board noise.
-    exclusions: list[str] = []
-    for t in parsed.exclusions:
-        if " " in t:
-            exclusions.append(f'-"{t}"')
-        else:
-            exclusions.append(f"-{t}")
-    neg_phrase = " " + " ".join([*exclusions, *JOB_BOARD_NEGATIVES])
+    # The first two JD exclusions and the first job-board negative are the ones
+    # that earn their words; the rest are the first things to go.
+    neg_buckets: list[tuple[int, str]] = []
+    for i, t in enumerate(parsed.exclusions):
+        term = f'-"{t}"' if " " in t else f"-{t}"
+        neg_buckets.append(((RANK_JD_NEG + i) if i < 2 else (RANK_EXTRA_JD_NEG + i), term))
+    for i, term in enumerate(JOB_BOARD_NEGATIVES):
+        rank = RANK_JOB_BOARD_NEG if i == 0 else RANK_EXTRA_JOB_BOARD_NEG + i
+        neg_buckets.append((rank, term))
 
     # Core Concepts bucket: categorized skill clusters, AND-joined. Falls back
     # to the flat keyword list when no categories were extracted.
+    #
+    # ``singles`` is bound unconditionally (E5): it used to be assigned only
+    # inside the ``if not or_groups`` branch below, and the ask-verb section
+    # further down reads it either way — so a generic title plus categorised
+    # skills raised UnboundLocalError, which Pipeline.run turned into a job
+    # marked FAILED with no candidates.
+    singles = [_escape_term(s) for s in skills]
     if isinstance(parsed.skills, dict) and parsed.skills:
         or_groups = _skill_or_groups(parsed.skills)
     else:
         or_groups = []
     if not or_groups:
-        singles = [_escape_term(s) for s in skills]
         for i in range(0, min(len(singles), 12), 4):
             bucket = singles[i : i + 4]
             if len(bucket) >= 2:
@@ -686,54 +1047,106 @@ def _build_boolean_queries(parsed: ParsedJob) -> list[str]:
         if not or_groups and singles:
             or_groups.append("(" + " OR ".join(singles) + ")")
 
-    # Core matrix (no location bucket): every combination the engine tries.
-    cores: list[str] = []
+    # Core matrix: each entry is a ranked bucket list, not a finished string,
+    # because the location and negative buckets have to compete with the skill
+    # groups for the same 32 words.
+    cores: list[list[tuple[int, str]]] = []
+    # Ask-flavoured cores are kept in their own list so they can be guaranteed
+    # slots (E4). Appended to the same matrix, they were generated and then
+    # never used: the structured cores already filled all eight Tier-1 slots
+    # whenever the JD had three or more skill groups, which is most JDs.
+    ask_cores: list[list[tuple[int, str]]] = []
+    seen_cores: set[str] = set()
 
-    def add(*parts: str) -> None:
-        expr = " AND ".join(p for p in parts if p)
-        if expr and expr not in cores:
-            cores.append(expr)
+    def add(
+        head: list[str],
+        groups: list[str] | None = None,
+        sen: str = "",
+        *,
+        into: list[list[tuple[int, str]]] | None = None,
+    ) -> None:
+        """Register one core combination.
+
+        ``head`` holds the buckets that give the query its identity (title
+        group, or the verb + role noun of an ask variant) and are never
+        dropped. ``groups`` are skill OR-groups in priority order: the first
+        survives longer than the rest. ``into`` selects which matrix the core
+        joins; dedupe is shared across both.
+        """
+        buckets: list[tuple[int, str]] = [(RANK_HEAD, h) for h in head if h]
+        primary_taken = False
+        for i, group in enumerate(g for g in (groups or []) if g):
+            if not buckets:
+                buckets.append((RANK_HEAD, group))
+            elif not primary_taken:
+                buckets.append((RANK_PRIMARY_SKILLS, group))
+                primary_taken = True
+            else:
+                buckets.append((RANK_SECONDARY_SKILLS + i, group))
+        if sen:
+            buckets.append((RANK_SENIORITY, sen))
+        key = _render_buckets(buckets)
+        if key and key not in seen_cores:
+            seen_cores.add(key)
+            (cores if into is None else into).append(buckets)
 
     # 1. Title + full skill matrix (all groups AND-ed) — the precision query.
-    add(title_group, *or_groups, seniority)
+    add([title_group], or_groups, seniority)
     # 2. Title + each skill group separately (more recall, still scoped).
     for group in or_groups:
-        add(title_group, group, seniority)
+        add([title_group], [group], seniority)
     # 3. Seniority + full skill matrix (title omitted — headline may differ).
-    add(seniority, *or_groups)
+    add([seniority] if seniority else [], or_groups)
     # 4. First skill group (broad net, no title).
     for group in or_groups[:1]:
-        add(group)
+        add([], [group])
     # 5. Title + seniority (broadest, title-scoped).
-    add(title_group, seniority)
+    add([title_group], [], seniority)
     # 6. Ask-flavoured variants: action verb + role noun, so bios describing
-    #    the work match even when the exact title differs.
+    #    the work match even when the exact title differs. When the title is
+    #    entirely generic there is no noun to build on, so fall back to the
+    #    strongest single skill rather than emitting a bare verb.
     ask_noun = " ".join(
         w for w in parsed.title.lower().split() if w.lower() not in GENERIC_ROLE_TERMS
-    ).strip() or " ".join(singles[:2])
-    for verb in ASK_VERBS[:4]:
-        add(f'"{verb}"', _escape_term(ask_noun), seniority)
+    ).strip()
+    ask_term = _escape_term(ask_noun) if ask_noun else (singles[0] if singles else "")
+    if ask_term:
+        for verb in ASK_VERBS[:4]:
+            add([f'"{verb}"', ask_term], [], seniority, into=ask_cores)
 
-    def render(core: str, location: str) -> str:
-        return f"{core} AND {location}" if location else core
+    def assemble(extra: list[tuple[int, str]], limit: int) -> list[str]:
+        """Fit each core against ``extra`` and keep the first ``limit`` distinct.
 
-    # Tier 1 (strict + localised): city bucket AND-ed in, capped at 8.
-    tier1: list[str] = []
-    for core in cores:
-        expr = render(core, city_group)
-        if expr and f"{expr}{neg_phrase}" not in tier1:
-            tier1.append(f"{expr}{neg_phrase}")
-        if len(tier1) >= 8:
-            break
+        Dedupe happens on the *fitted* string (E3): two cores that differ only
+        in a clause the budget removes are the same search, and paying a SERP
+        provider twice for it is the whole of that finding. The structured
+        cores go first, minus a reservation for the ask variants, and anything
+        the reservation does not use falls back to the structured list — so no
+        slot is wasted and none of the eight is a duplicate.
+        """
+        out: list[str] = []
+        seen: set[str] = set()
 
-    # Tier 2 (catch-all): same core matrix, no city, country negatives injected.
-    tier2: list[str] = []
-    for core in cores:
-        expr = render(core, "")
-        if expr and f"{expr}{country_neg}{neg_phrase}" not in tier2:
-            tier2.append(f"{expr}{country_neg}{neg_phrase}")
-        if len(tier2) >= 4:
-            break
+        def take(source: list[list[tuple[int, str]]], room: int) -> None:
+            for core in source:
+                if room <= 0:
+                    return
+                query = _fit_to_budget([*core, *extra])
+                if query and query not in seen:
+                    seen.add(query)
+                    out.append(query)
+                    room -= 1
+
+        reserved = ASK_RESERVED_SLOTS if ask_cores else 0
+        take(cores, max(limit - reserved, 1))
+        take(ask_cores, limit - len(out))
+        take(cores, limit - len(out))
+        return out
+
+    # Tier 1 (strict + localised): the city bucket competes for the budget.
+    tier1 = assemble([*location_buckets, *neg_buckets], TIER1_QUERY_LIMIT)
+    # Tier 2 (catch-all): same cores, no city, positive country group instead.
+    tier2 = assemble([*country_pos_buckets, *neg_buckets], TIER2_QUERY_LIMIT)
 
     parsed.xray_queries_tier2 = tier2
     return tier1
@@ -757,6 +1170,15 @@ def _heuristic_parse(raw_text: str) -> ParsedJob:
             location = city
             break
     if location is None:
+        # An unlisted city named in the JD body (E6). Longest-first, word-bounded
+        # match, so a JD for Ahmedabad or Coimbatore resolves to that city rather
+        # than falling through to no location at all — which is what used to
+        # happen, and it cost the run its whole Tier-2 cascade.
+        for city in sorted(CITY_COUNTRY_HINTS, key=len, reverse=True):
+            if re.search(rf"(?<![a-z]){re.escape(city)}(?![a-z])", lower):
+                location = city.title()
+                break
+    if location is None:
         for marker in COUNTRY_MARKERS:
             if marker.lower() in lower:
                 location = marker
@@ -776,6 +1198,64 @@ def _heuristic_parse(raw_text: str) -> ParsedJob:
     return parsed
 
 
+def _split_top_level(query: str) -> list[str]:
+    """Split a Boolean string on top-level ``AND`` and trailing negatives.
+
+    Parenthesis-aware, so ``(A OR B) AND (C OR D) -intern`` yields three parts
+    and an ``AND`` inside a group is left alone.
+    """
+    parts: list[str] = []
+    depth = 0
+    current: list[str] = []
+
+    def flush() -> None:
+        text = " ".join(current).strip()
+        if text:
+            parts.append(text)
+        current.clear()
+
+    for token in query.split():
+        if depth == 0 and token.upper() == "AND":
+            flush()
+            continue
+        if depth == 0 and token.startswith("-") and current:
+            flush()
+        current.append(token)
+        depth = max(depth + token.count("(") - token.count(")"), 0)
+        if depth == 0 and token.startswith("-"):
+            flush()
+    flush()
+    return parts
+
+
+def fit_external_query(query: str, budget: int = QUERY_BODY_BUDGET) -> str:
+    """Bring a query this module did not build inside the word budget.
+
+    The LLM path (``parse_job_description``) prefers the model's own
+    ``boolean_queries`` over the builder's, and the model does not count words —
+    so without this, turning on an LLM key reintroduced the exact truncation
+    E1 fixed. Clauses are ranked by position: the first is the head, later
+    ``AND`` clauses are the first to go, and negatives sit in between.
+    """
+    if count_query_words(query) <= budget:
+        return query.strip()
+    buckets: list[tuple[int, str]] = []
+    clause_index = 0
+    for part in _split_top_level(query):
+        if part.startswith("-"):
+            buckets.append((RANK_JD_NEG + len(buckets), part))
+        elif clause_index == 0:
+            buckets.append((RANK_HEAD, part))
+            clause_index += 1
+        elif clause_index == 1:
+            buckets.append((RANK_PRIMARY_SKILLS, part))
+            clause_index += 1
+        else:
+            buckets.append((RANK_SECONDARY_SKILLS + clause_index, part))
+            clause_index += 1
+    return _fit_to_budget(buckets, budget)
+
+
 async def parse_job_description(raw_text: str) -> ParsedJob:
     """Parse a JD. Prefers LLM, falls back to the rule-based parser."""
     llm_result = await chat_json(_SYSTEM_PROMPT, raw_text[:12000])
@@ -790,9 +1270,18 @@ async def parse_job_description(raw_text: str) -> ParsedJob:
             keywords=[str(k) for k in llm_result.get("keywords", [])],
             exclusions=[str(e) for e in llm_result.get("exclusions", [])],
         )
-        parsed.xray_queries = llm_result.get("boolean_queries") or _build_boolean_queries(parsed)
-        if not parsed.xray_queries:
-            parsed.xray_queries = _build_boolean_queries(parsed)
+        llm_queries = llm_result.get("boolean_queries") or []
+        # Dedupe after fitting: two LLM queries that differ only in a clause the
+        # budget removes are the same search run twice.
+        fitted: list[str] = []
+        for q in llm_queries:
+            trimmed = fit_external_query(str(q))
+            if trimmed and trimmed not in fitted:
+                fitted.append(trimmed)
+        # Always run the builder: it owns the Tier-2 cascade, which is never in
+        # the LLM's answer, and it supplies Tier 1 when the LLM gave us nothing.
+        built = _build_boolean_queries(parsed)
+        parsed.xray_queries = fitted or built
         return parsed
 
     logger.info("jd_parser: LLM unavailable or failed — using rule-based parser")

@@ -66,7 +66,15 @@ export interface Contact {
   id: string;
   email: string;
   phone: string | null;
-  source_method: "REGEX" | "GITHUB_COMMIT" | "HUNTER_PATTERN";
+  // HUNTER_FINDER was missing, and the backend has been able to return it since
+  // Hunter's email finder was wired in — so the badge lookups below it fell
+  // through to undefined and rendered blank for exactly the highest-quality
+  // contacts the app produces.
+  source_method:
+    | "REGEX"
+    | "GITHUB_COMMIT"
+    | "HUNTER_FINDER"
+    | "HUNTER_PATTERN";
   is_verified: boolean;
   confidence_score: number;
   gravatar_avatar_url: string | null;
@@ -272,6 +280,10 @@ export interface SourcingStatus {
   progress: number;
   candidates_found: number;
   error_message: string | null;
+  // True when the job still says it is running but the process driving it died.
+  // Without this the progress bar just stops, with nothing telling the user that
+  // pressing Run again is the fix.
+  stalled: boolean;
 }
 
 export interface SkillCard {
@@ -321,7 +333,8 @@ export type ProviderName =
   | "billionverify"
   | "brightdata"
   | "quickemailverify"
-  | "myemailverifier";
+  | "myemailverifier"
+  | "resend";
 
 export interface ProviderStatusCheck {
   configured: boolean;

@@ -5,8 +5,9 @@ we federate across the providers that offer recurring free allowances and
 rotate/fail over as each one's monthly (or daily) quota is consumed. State is
 persisted to disk so budgets survive restarts.
 
-Two service kinds:
+Service kinds:
 - PEOPLE  : people search + enrichment (Apollo, People Data Labs, Coresignal)
+- FIND    : name + company -> email address (Hunter's domain search / finder)
 - VERIFY  : email verification (Hunter, QuickEmailVerification, MyEmailVerifier,
             ZeroBounce, BillionVerify)
 - SERP    : Google X-Ray fallback (Serper primary, Bright Data fallback)
@@ -28,12 +29,18 @@ from typing import Any
 import httpx
 
 from app.core.config import get_settings
+from app.core.http import client_ctx
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
 STATE_DIR = Path.home() / ".synergyscout"
 QUOTA_STATE_FILE = STATE_DIR / "provider_quota.json"
+
+# How much page text to ask Exa for on the search call (A3). Matches the 8000
+# characters the embedder truncates to, so the second `/contents` fetch this
+# replaces cannot supply anything the pipeline would have used.
+EXA_SEARCH_TEXT_CHARS = 8000
 
 
 @dataclass
@@ -47,7 +54,7 @@ class QuotaCounter:
 @dataclass
 class ProviderSpec:
     name: str
-    kind: str  # PEOPLE | VERIFY | SERP
+    kind: str  # PEOPLE | FIND | VERIFY | SERP
     priority: int  # lower = tried first
     month_limit: int | None = None
     day_limit: int | None = None
@@ -87,7 +94,7 @@ class QuotaStore:
     def remaining(self, spec: ProviderSpec) -> int:
         """Return remaining calls today/month for a spec, or None if unlimited."""
         c = self.counters.setdefault(spec.name, QuotaCounter())
-        limits: list[int | None] = []
+        limits: list[int] = []
         now = time.gmtime()
         today = time.strftime("%Y-%m-%d", now)
         month = time.strftime("%Y-%m", now)
@@ -135,6 +142,13 @@ def _specs() -> list[ProviderSpec]:
         ProviderSpec("apollo", "PEOPLE", priority=10, day_limit=100),
         ProviderSpec("pdl", "PEOPLE", priority=20, month_limit=100),
         ProviderSpec("coresignal", "PEOPLE", priority=30, month_limit=250),
+        # --- FIND (name + company -> address) ---
+        # Hunter's domain-search and email-finder calls draw on the "searches"
+        # allowance, which is a separate and much smaller pot than the
+        # "verifications" allowance the VERIFY entry below tracks. Booking them
+        # against one counter would let email discovery quietly eat the
+        # verification budget, so they get their own spec.
+        ProviderSpec("hunter_find", "FIND", priority=10, month_limit=25),
         # --- VERIFY ---
         ProviderSpec("hunter", "VERIFY", priority=10, month_limit=100),
         ProviderSpec("quickemailverify", "VERIFY", priority=20, day_limit=100),
@@ -159,6 +173,7 @@ def _enabled(spec: ProviderSpec) -> bool:
         "pdl": settings.pdl_api_key,
         "coresignal": settings.coresignal_api_key,
         "hunter": settings.hunter_api_key,
+        "hunter_find": settings.hunter_api_key,
         "quickemailverify": settings.quickemailverify_api_key,
         "myemailverifier": settings.myemailverifier_api_key,
         "zerobounce": settings.zerobounce_api_key,
@@ -204,6 +219,29 @@ def _quota_usage(spec: ProviderSpec) -> dict[str, Any]:
     }
 
 
+def reserve(name: str) -> bool:
+    """Book one call against a named provider's quota, if any is left.
+
+    Returns ``False`` when the provider has no key configured or its allowance
+    is spent, in which case the caller should skip the call entirely rather than
+    make it and get a 429. Unlike the ``_available``-driven paths, this takes a
+    provider name directly, for callers that already know which provider they
+    want (Hunter's email finder has no alternative to fail over to).
+    """
+    spec = next((s for s in _specs() if s.name == name), None)
+    if spec is None or not _enabled(spec):
+        return False
+    if _store.remaining(spec) == 0:
+        logger.info(
+            "provider %s has no allowance left this %s",
+            name,
+            "month" if spec.month_limit is not None else "day",
+        )
+        return False
+    _store.consume(name)
+    return True
+
+
 def quota_summary() -> dict[str, Any]:
     """Human-readable remaining allowances for the Settings page."""
     out: dict[str, Any] = {}
@@ -216,7 +254,7 @@ def quota_summary() -> dict[str, Any]:
             {
                 "name": spec.name,
                 "enabled": enabled,
-                "remaining": usage["remaining"] if enabled else None,
+                "remaining": usage["remaining"] if usage else None,
                 "usage": usage,
             }
         )
@@ -306,8 +344,8 @@ async def _apollo_search(keywords: str, *, location: str | None, limit: int) -> 
     if location:
         payload["person_locations"] = [location]
     headers = {"X-Api-Key": settings.apollo_api_key}
-    async with httpx.AsyncClient(timeout=25.0) as client:
-        data = await _post(client, url, json=payload, headers=headers)
+    async with client_ctx("people") as client:
+        data = await _post(client, url, json=payload, headers=headers, timeout=25.0)
     if not data:
         return []
     people = data.get("people") or []
@@ -343,8 +381,8 @@ async def _apollo_enrich(person: dict[str, Any]) -> dict[str, Any] | None:
     if not payload:
         return None
     headers = {"X-Api-Key": settings.apollo_api_key}
-    async with httpx.AsyncClient(timeout=25.0) as client:
-        data = await _post(client, url, json=payload, headers=headers)
+    async with client_ctx("people") as client:
+        data = await _post(client, url, json=payload, headers=headers, timeout=25.0)
     if not data or not data.get("person"):
         return None
     return _apollo_to_candidate(data["person"])
@@ -357,20 +395,69 @@ def _split_name(full: str) -> tuple[str, str]:
     return parts[0], parts[-1]
 
 
+def _pdl_query(keywords: str, location: str | None) -> dict[str, Any] | None:
+    """Build PDL's structured Elasticsearch query, or ``None`` if there is nothing to ask.
+
+    This replaces a hand-built SQL string, and the injection hole was not even the
+    worse of the two problems with it:
+
+    * The keywords are derived from job-description text by the LLM and were
+      interpolated straight into ``job_title ILIKE '%...%'``. An apostrophe in a
+      skill name broke the query; anything more deliberate rewrote it, and PDL's
+      SQL runs against every person record, not just ours.
+    * ``ILIKE '%python django postgres react%'`` requires that entire phrase as a
+      literal substring of the job title, which no real title contains. The caller
+      passes six skills joined by spaces (``pipeline.py``), so the old query
+      matched almost nothing while still spending a credit. ``match`` tokenises
+      the terms, and ``minimum_should_match`` asks for half of them rather than
+      all — enough to be relevant without demanding an impossible title.
+    """
+    text = (keywords or "").strip()
+    if not text:
+        return None
+    must: list[dict[str, Any]] = [
+        {
+            "match": {
+                "job_title": {
+                    "query": text,
+                    "operator": "or",
+                    "minimum_should_match": "50%",
+                }
+            }
+        }
+    ]
+    if location and location.strip():
+        # Free text like "Bangalore, India" or "Remote". Matched across all three
+        # location fields because we cannot tell which one it names, and left as a
+        # `should` so a location PDL does not recognise narrows rather than empties
+        # the result set.
+        must.append(
+            {
+                "multi_match": {
+                    "query": location.strip(),
+                    "fields": ["location_name", "location_locality", "location_country"],
+                    "operator": "or",
+                }
+            }
+        )
+    return {"bool": {"must": must}}
+
+
 async def _pdl_search(keywords: str, *, location: str | None, limit: int) -> list[dict[str, Any]]:
     if not settings.pdl_api_key:
         return []
-    where = f"job_title ILIKE '%{keywords}%'"
-    if location:
-        where += f" AND location_country ILIKE '%{location}%'"
+    query = _pdl_query(keywords, location)
+    if query is None:
+        return []
     url = "https://api.peopledatalabs.com/v5/person/search"
-    params = {"sql": f"SELECT * FROM person WHERE {where} LIMIT {min(limit, 20)}", "size": min(limit, 20)}
-    headers = {"X-Api-Key": settings.pdl_api_key}
-    async with httpx.AsyncClient(timeout=25.0) as client:
-        data = await _get(client, url, params=params, headers=headers)
+    payload = {"query": query, "size": min(limit, 20)}
+    headers = {"X-Api-Key": settings.pdl_api_key, "Content-Type": "application/json"}
+    async with client_ctx("people") as client:
+        data = await _post(client, url, json=payload, headers=headers, timeout=25.0)
     if not data:
         return []
     return [_pdl_to_candidate(p) for p in (data.get("data") or [])]
+
 
 
 async def _pdl_enrich(person: dict[str, Any]) -> dict[str, Any] | None:
@@ -390,8 +477,8 @@ async def _pdl_enrich(person: dict[str, Any]) -> dict[str, Any] | None:
             params["company"] = person["current_company"]
     headers = {"X-Api-Key": settings.pdl_api_key}
     url = "https://api.peopledatalabs.com/v5/person/enrich"
-    async with httpx.AsyncClient(timeout=25.0) as client:
-        data = await _get(client, url, params=params, headers=headers)
+    async with client_ctx("people") as client:
+        data = await _get(client, url, params=params, headers=headers, timeout=25.0)
     if not data:
         return None
     return _pdl_to_candidate(data)
@@ -420,11 +507,12 @@ async def _coresignal_search(keywords: str, *, location: str | None, limit: int)
     if location:
         payload["filters"]["current_location"] = location
     headers = {"Authorization": settings.coresignal_api_key}
-    async with httpx.AsyncClient(timeout=25.0) as client:
-        data = await _post(client, url, json=payload, headers=headers)
+    async with client_ctx("people") as client:
+        data = await _post(client, url, json=payload, headers=headers, timeout=25.0)
     if not data:
         return []
-    return [_coresignal_to_candidate(p) for p in (data if isinstance(data, list) else data.get("data") or [])]
+    rows = data if isinstance(data, list) else data.get("data") or []
+    return [_coresignal_to_candidate(p) for p in rows if isinstance(p, dict)]
 
 
 async def _coresignal_enrich(person: dict[str, Any]) -> dict[str, Any] | None:
@@ -434,8 +522,8 @@ async def _coresignal_enrich(person: dict[str, Any]) -> dict[str, Any] | None:
         return None
     url = f"https://api.coresignal.com/api/v1/linkedin/member/{person['linkedin_url'].split('/in/')[-1]}"
     headers = {"Authorization": settings.coresignal_api_key}
-    async with httpx.AsyncClient(timeout=25.0) as client:
-        data = await _get(client, url, headers=headers)
+    async with client_ctx("people") as client:
+        data = await _get(client, url, headers=headers, timeout=25.0)
     if not data:
         return None
     return _coresignal_to_candidate(data)
@@ -488,8 +576,8 @@ async def _verify_hunter(email: str) -> str | None:
         return None
     url = "https://api.hunter.io/v2/email-verifier"
     params = {"email": email, "api_key": settings.hunter_api_key}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        data = await _get(client, url, params=params)
+    async with client_ctx("verify") as client:
+        data = await _get(client, url, params=params, timeout=15.0)
     if not data:
         return None
     return data.get("data", {}).get("status")
@@ -500,8 +588,8 @@ async def _verify_quickemailverify(email: str) -> str | None:
         return None
     url = "https://api.quickemailverification.com/v1/verify"
     params = {"email": email, "apikey": settings.quickemailverify_api_key}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        data = await _get(client, url, params=params)
+    async with client_ctx("verify") as client:
+        data = await _get(client, url, params=params, timeout=15.0)
     if not data:
         return None
     result = data.get("result")
@@ -517,8 +605,8 @@ async def _verify_myemailverifier(email: str) -> str | None:
         return None
     url = "https://api.myemailverifier.com/v1/verify"
     params = {"email": email, "apikey": settings.myemailverifier_api_key}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        data = await _get(client, url, params=params)
+    async with client_ctx("verify") as client:
+        data = await _get(client, url, params=params, timeout=15.0)
     if not data:
         return None
     status = (data.get("status") or "").lower()
@@ -534,8 +622,8 @@ async def _verify_zerobounce(email: str) -> str | None:
         return None
     url = "https://api.zerobounce.net/v2/validate"
     params = {"api_key": settings.zerobounce_api_key, "email": email}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        data = await _get(client, url, params=params)
+    async with client_ctx("verify") as client:
+        data = await _get(client, url, params=params, timeout=15.0)
     if not data:
         return None
     status = (data.get("status") or "").lower()
@@ -551,8 +639,8 @@ async def _verify_billionverify(email: str) -> str | None:
         return None
     url = "https://api.billionverify.com/api/verify"
     params = {"email": email, "apikey": settings.billionverify_api_key}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        data = await _get(client, url, params=params)
+    async with client_ctx("verify") as client:
+        data = await _get(client, url, params=params, timeout=15.0)
     if not data:
         return None
     status = (data.get("status") or "").lower()
@@ -620,23 +708,40 @@ async def _serp_exa(query: str, *, num: int) -> list[dict[str, Any]]:
         "query": _exa_keyword_query(query),
         "numResults": num,
         "type": "auto",
+        # A3: ask for the page text on the search call. Exa returns contents with
+        # the search results for the same credit, and the pipeline's next move for
+        # every LinkedIn URL found here used to be a second `/contents` call for
+        # the very same profile — two billed calls for one person. The cap is the
+        # same 8000 characters the embedder truncates to downstream, so nothing
+        # that gets used is being left behind.
+        "contents": {"text": {"maxCharacters": EXA_SEARCH_TEXT_CHARS}},
     }
     if include_domains:
         payload["includeDomains"] = include_domains
-    async with httpx.AsyncClient(timeout=25.0) as client:
-        data = await _post(client, url, json=payload, headers=headers)
+    async with client_ctx("exa") as client:
+        data = await _post(client, url, json=payload, headers=headers, timeout=25.0)
     if not data:
         return []
-    return [
-        {
-            "url": item.get("url"),
+    out: list[dict[str, Any]] = []
+    for item in data.get("results") or []:
+        item_url = item.get("url")
+        if not item_url:
+            continue
+        text = item.get("text") or ""
+        record: dict[str, Any] = {
+            "url": item_url,
             "title": item.get("title", ""),
-            "snippet": item.get("text", "")[:300],
-            "source": "LINKEDIN" if "linkedin.com/in/" in (item.get("url") or "") else "OPEN_WEB",
+            "snippet": text[:300],
+            "source": "LINKEDIN" if "linkedin.com/in/" in item_url else "OPEN_WEB",
         }
-        for item in (data.get("results") or [])
-        if item.get("url")
-    ]
+        if text.strip():
+            # The full text, kept beside the 300-char snippet the pre-screen
+            # reads. `fetcher.route_and_fetch_profile` checks for this and skips
+            # its own paid `/contents` call when it is here (A3).
+            record["full_text"] = text
+            record["text_source"] = "EXA_SEARCH"
+        out.append(record)
+    return out
 
 
 def _exa_keyword_query(query: str) -> str:
@@ -662,8 +767,8 @@ async def _serp_bing(query: str, *, num: int) -> list[dict[str, Any]]:
     Google both bot-block with challenge pages).
     """
     try:
-        async with httpx.AsyncClient(
-            timeout=20.0,
+        async with client_ctx(
+            "bing",
             follow_redirects=True,
             headers={
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -674,6 +779,7 @@ async def _serp_bing(query: str, *, num: int) -> list[dict[str, Any]]:
             resp = await client.get(
                 "https://www.bing.com/search",
                 params={"q": query, "count": num},
+                timeout=20.0,
             )
             if resp.status_code != 200:
                 logger.warning("bing html returned %s", resp.status_code)
@@ -731,8 +837,8 @@ async def _serp_serper(query: str, *, num: int) -> list[dict[str, Any]]:
     url = "https://google.serper.dev/search"
     payload = {"q": query, "num": num}
     headers = {"X-API-KEY": settings.serper_api_key, "Content-Type": "application/json"}
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        data = await _post(client, url, json=payload, headers=headers)
+    async with client_ctx("serp") as client:
+        data = await _post(client, url, json=payload, headers=headers, timeout=20.0)
     if not data:
         return []
     return [
@@ -753,8 +859,8 @@ async def _serp_brightdata(query: str, *, num: int) -> list[dict[str, Any]]:
     url = "https://api.brightdata.com/serp/google/search"
     params = {"q": query, "num": num}
     headers = {"Authorization": f"Bearer {settings.brightdata_api_key}"}
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        data = await _get(client, url, params=params, headers=headers)
+    async with client_ctx("serp") as client:
+        data = await _get(client, url, params=params, headers=headers, timeout=20.0)
     if not data:
         return []
     organic = data.get("organic") or []

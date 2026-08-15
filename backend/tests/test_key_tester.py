@@ -175,6 +175,57 @@ async def test_model_probe_connect_error_reported(respx_mock):
 
 
 # ---------------------------------------------------------------------------
+# SSRF guard on the caller-supplied base URL (0.2)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_model_probe_refuses_cloud_metadata(respx_mock):
+    """No request is made at all — respx would raise if one were."""
+    result = await verify_model_connection("http://169.254.169.254/latest", "", "my-model")
+    assert result["ok"] is False
+    assert "link-local" in result["message"]
+
+
+@pytest.mark.asyncio
+async def test_model_probe_refuses_non_http_scheme(respx_mock):
+    result = await verify_model_connection("file:///etc/passwd", "", "my-model")
+    assert result["ok"] is False
+    assert "http and https" in result["message"]
+
+
+@pytest.mark.asyncio
+async def test_key_probe_refuses_cloud_metadata(respx_mock):
+    result = await validate_key("openai", "", base_url="http://169.254.169.254/latest")
+    assert result["ok"] is False
+    assert "link-local" in result["message"]
+
+
+@pytest.mark.asyncio
+async def test_model_probe_does_not_echo_response_body(respx_mock):
+    """A failing probe reports the status code but never the body — echoing it
+    would turn this into a way to read whatever the server can reach."""
+    respx.post("http://localhost:9999/v1/chat/completions").mock(
+        return_value=Response(500, text="ssh-rsa AAAAB3NzaC1yc2E internal-secret")
+    )
+    result = await verify_model_connection("http://localhost:9999/v1", "key", "my-model")
+    assert result["ok"] is False
+    assert "500" in result["message"]
+    assert "internal-secret" not in result["message"]
+
+
+@pytest.mark.asyncio
+async def test_model_probe_does_not_follow_redirects(respx_mock):
+    """An allowed host must not be able to bounce the request to a refused one."""
+    respx.post("http://localhost:9999/v1/chat/completions").mock(
+        return_value=Response(302, headers={"Location": "http://169.254.169.254/latest/meta-data/"})
+    )
+    result = await verify_model_connection("http://localhost:9999/v1", "key", "my-model")
+    assert result["ok"] is False
+    assert "redirected" in result["message"]
+
+
+# ---------------------------------------------------------------------------
 # Connection status (Settings → "Check all")
 # ---------------------------------------------------------------------------
 
@@ -201,6 +252,7 @@ async def test_run_connection_checks_marks_unconfigured(respx_mock, monkeypatch)
         "zerobounce_api_key",
         "billionverify_api_key",
         "brightdata_api_key",
+        "resend_api_key",
     ):
         monkeypatch.setattr(get_settings(), field, None)
     checks = await run_connection_checks()
@@ -226,6 +278,7 @@ async def test_run_connection_checks_probes_configured(respx_mock, monkeypatch):
         "zerobounce_api_key",
         "billionverify_api_key",
         "brightdata_api_key",
+        "resend_api_key",
     ):
         monkeypatch.setattr(get_settings(), field, None)
     monkeypatch.setattr(get_settings(), "serper_api_key", "s-key")
@@ -237,3 +290,57 @@ async def test_run_connection_checks_probes_configured(respx_mock, monkeypatch):
     assert checks["serper"]["ok"] is True
     assert checks["exa"]["configured"] is False
     assert checks["openai"]["configured"] is False
+
+
+# --------------------------------------------------------------------------
+# Resend — a valid key is not enough; a verified sending domain is required
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_resend_rejects_bad_key(respx_mock):
+    respx.get("https://api.resend.com/domains").mock(return_value=Response(401))
+    result = await validate_key("resend", "re_bad")
+    assert result["ok"] is False
+    assert "rejected" in result["message"]
+
+
+@pytest.mark.asyncio
+async def test_resend_key_works_but_no_domain(respx_mock):
+    """The distinction that matters: connected, but nothing will send yet."""
+    respx.get("https://api.resend.com/domains").mock(
+        return_value=Response(200, json={"data": []})
+    )
+    result = await validate_key("resend", "re_good")
+    assert result["ok"] is True
+    assert "no sending domain" in result["message"]
+    assert result["detail"]["domains"] == []
+
+
+@pytest.mark.asyncio
+async def test_resend_domain_pending_verification(respx_mock):
+    respx.get("https://api.resend.com/domains").mock(
+        return_value=Response(
+            200,
+            json={"data": [{"name": "synergyscout.in", "status": "pending"}]},
+        )
+    )
+    result = await validate_key("resend", "re_good")
+    assert result["ok"] is True
+    assert "no domain is verified yet" in result["message"]
+    assert "synergyscout.in" in result["message"]
+    assert result["detail"]["domains"] == []
+
+
+@pytest.mark.asyncio
+async def test_resend_verified_domain(respx_mock):
+    respx.get("https://api.resend.com/domains").mock(
+        return_value=Response(
+            200,
+            json={"data": [{"name": "synergyscout.in", "status": "verified"}]},
+        )
+    )
+    result = await validate_key("resend", "re_good")
+    assert result["ok"] is True
+    assert "synergyscout.in" in result["message"]
+    assert result["detail"]["domains"] == ["synergyscout.in"]

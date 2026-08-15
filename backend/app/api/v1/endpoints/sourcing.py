@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_db
 from app.models import JobCandidate, JobDescription
 from app.schemas.common import SourcingStatus
+from app.services import job_state
 from app.services.pipeline import run_pipeline
 
 logger = logging.getLogger(__name__)
@@ -25,12 +26,30 @@ async def trigger_sourcing(
     job = await db.get(JobDescription, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
-    if job.status in ("PARSING", "SOURCING"):
+    if job_state.is_running(job):
         raise HTTPException(status_code=409, detail="Pipeline already running")
+    if job_state.is_stale(job):
+        # It says SOURCING but its heartbeat stopped, so the process running it is
+        # gone — killed, restarted, or the laptop slept. Previously this state was
+        # permanent: the status never changed on its own, so every retry got a 409
+        # and the job could only be rescued by editing the database. Restarting it
+        # is now the correct response, and is safe because the dead process is not
+        # coming back to write to the same row.
+        logger.warning(
+            "job %s was stuck in %s with a stale heartbeat (%s) — restarting it",
+            job_id,
+            job.status,
+            job.heartbeat_at,
+        )
 
     job.status = "QUEUED"
     job.progress = 0
     job.error_message = None
+    # Stamped now rather than left NULL: between this commit and the pipeline's
+    # first heartbeat there is a window where the run is genuinely alive but has
+    # not reported yet, and a NULL heartbeat reads as stale, which would let a
+    # second click start a duplicate run.
+    job.heartbeat_at = job_state.utcnow()
     await db.commit()
 
     background_tasks.add_task(_run_with_session, job_id)
@@ -61,4 +80,8 @@ async def sourcing_status(job_id: str, db: AsyncSession = Depends(get_db)) -> di
         "progress": job.progress,
         "candidates_found": count or 0,
         "error_message": job.error_message,
+        # Reported rather than inferred client-side: the frontend polls this and
+        # would otherwise show a progress bar that never moves, with no way to tell
+        # the user that pressing Run again is the fix.
+        "stalled": job_state.is_stale(job),
     }

@@ -52,6 +52,10 @@ async def list_cards(db: AsyncSession = Depends(get_db)) -> dict:
     """List every skill card with its candidate count."""
     cards = await talent_pool.ensure_default_cards(db)
     items = [await _card_with_count(db, card) for card in cards]
+    # `ensure_default_cards` only flushes — it is called from inside the pipeline
+    # too, where committing would end a transaction it does not own. The endpoint
+    # owns this session, so seeding the defaults on first load is committed here.
+    await db.commit()
     return {"items": items, "total": len(items)}
 
 

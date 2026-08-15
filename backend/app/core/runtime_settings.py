@@ -92,5 +92,16 @@ class RuntimeSettings:
             return overlay[name]
         return getattr(object.__getattribute__(self, "_base"), name)
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Allow setting any field, which is what tests do via monkeypatch.
+
+        Declared explicitly so a type checker knows arbitrary names are
+        assignable here; the class holds no declared fields of its own, so
+        without this every ``settings.some_key = ...`` looks like an error.
+        Note that an instance attribute set this way shadows the overlay for
+        that name, since :meth:`__getattr__` only runs when lookup fails.
+        """
+        object.__setattr__(self, name, value)
+
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return f"RuntimeSettings(base={self._base!r}, overlay={get_overlay()!r})"

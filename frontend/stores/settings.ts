@@ -17,6 +17,7 @@ export interface ApiKeys {
   zerobounce: string;
   billionverify: string;
   brightdata: string;
+  resend: string;
 }
 
 export const API_KEY_TO_FIELD: Record<keyof ApiKeys, string> = {
@@ -33,6 +34,7 @@ export const API_KEY_TO_FIELD: Record<keyof ApiKeys, string> = {
   zerobounce: "zerobounce_api_key",
   billionverify: "billionverify_api_key",
   brightdata: "brightdata_api_key",
+  resend: "resend_api_key",
 };
 
 export const FIELD_TO_API_KEY: Record<string, keyof ApiKeys> = Object.fromEntries(
@@ -54,6 +56,8 @@ export interface AppSettings {
   demoMode: boolean;
   openaiBaseUrl: string;
   openaiChatModel: string;
+  resendFromEmail: string;
+  resendReplyTo: string;
   apiKeys: ApiKeys;
   services: ServiceToggles;
 }
@@ -63,6 +67,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   demoMode: false,
   openaiBaseUrl: "",
   openaiChatModel: "",
+  resendFromEmail: "",
+  resendReplyTo: "",
   apiKeys: {
     exa: "",
     serper: "",
@@ -77,6 +83,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     zerobounce: "",
     billionverify: "",
     brightdata: "",
+    resend: "",
   },
   services: {
     xraySearch: true,
@@ -94,6 +101,8 @@ interface SettingsState extends AppSettings {
   setDemoMode: (enabled: boolean) => void;
   setOpenaiBaseUrl: (url: string) => void;
   setOpenaiChatModel: (model: string) => void;
+  setResendFromEmail: (email: string) => void;
+  setResendReplyTo: (email: string) => void;
   setApiKey: (service: keyof ApiKeys, value: string) => void;
   setService: (service: keyof ServiceToggles, enabled: boolean) => void;
   resetSettings: () => void;
@@ -107,6 +116,8 @@ export const useSettingsStore = create<SettingsState>()(
       setDemoMode: (demoMode) => set({ demoMode }),
       setOpenaiBaseUrl: (openaiBaseUrl) => set({ openaiBaseUrl }),
       setOpenaiChatModel: (openaiChatModel) => set({ openaiChatModel }),
+      setResendFromEmail: (resendFromEmail) => set({ resendFromEmail }),
+      setResendReplyTo: (resendReplyTo) => set({ resendReplyTo }),
       setApiKey: (service, value) =>
         set((state) => ({
           apiKeys: { ...state.apiKeys, [service]: value },
