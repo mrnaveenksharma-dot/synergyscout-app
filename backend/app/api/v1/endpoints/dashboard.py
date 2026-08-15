@@ -7,7 +7,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db
-from app.models import CandidateProfile, ContactInfo, JobCandidate, JobDescription
+from app.models import (
+    CandidateProfile,
+    ContactInfo,
+    JobCandidate,
+    JobDescription,
+    OutreachEnrollment,
+)
 from app.models.job_candidate import (
     OUTREACH_STATUSES,
     PIPELINE_STAGES,
@@ -16,6 +22,17 @@ from app.models.job_candidate import (
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 ACTIVE_JOB_STATUSES = ("QUEUED", "PARSING", "SOURCING")
+
+# Statuses that mean the candidate answered and is waiting on a human decision.
+REPLY_STATUSES = ("RESPONDED", "INTERESTED")
+
+# How many rows to surface per queue section so the dashboard stays a worklist,
+# not a data dump. The counts in the response are the true totals.
+QUEUE_LIMIT = 50
+
+
+def _now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 @router.get("/overview")
@@ -137,6 +154,135 @@ async def dashboard_overview(db: AsyncSession = Depends(get_db)) -> dict:
         },
         "jobs": job_rows,
         "attention": attention,
+    }
+
+
+@router.get("/queue")
+async def dashboard_queue(db: AsyncSession = Depends(get_db)) -> dict:
+    """The Today worklist: which *person* needs something, in priority order.
+
+    Three sections, most urgent first:
+
+    1. **Replies to act on** — candidates who answered (RESPONDED/INTERESTED) and
+       are waiting on a human decision. Nothing matters more than a live reply.
+    2. **Follow-ups due** — cadence enrollments that need a hand: a LinkedIn step
+       we can't auto-send (``PAUSED``) or an email step already past its send time
+       (``ACTIVE`` with ``next_send_at`` in the past). Automatic email steps that
+       aren't due yet stay off the list — they'll fire themselves.
+    3. **New candidates** — freshly sourced people (stage ``SOURCED``) from the
+       latest runs, newest first, so overnight results have somewhere to land.
+
+    Each row carries enough to render a line and deep-link straight to the person
+    on their job page. Counts are true totals; the lists are capped at
+    ``QUEUE_LIMIT``.
+    """
+    now = _now()
+
+    # 1. Replies waiting on a decision.
+    replies_stmt = (
+        select(JobCandidate, CandidateProfile, JobDescription)
+        .join(CandidateProfile, CandidateProfile.id == JobCandidate.candidate_id)
+        .join(JobDescription, JobDescription.id == JobCandidate.job_id)
+        .where(JobCandidate.outreach_status.in_(REPLY_STATUSES))
+        .order_by(JobCandidate.created_at.desc())
+    )
+    reply_rows = (await db.execute(replies_stmt.limit(QUEUE_LIMIT))).all()
+    replies = [
+        {
+            "job_id": jc.job_id,
+            "job_title": job.title,
+            "candidate_id": jc.candidate_id,
+            "candidate_name": prof.full_name,
+            "headline": prof.headline,
+            "outreach_status": jc.outreach_status,
+            "outreach_channel": jc.outreach_channel,
+        }
+        for jc, prof, job in reply_rows
+    ]
+    replies_total = await db.scalar(
+        select(func.count())
+        .select_from(JobCandidate)
+        .where(JobCandidate.outreach_status.in_(REPLY_STATUSES))
+    ) or 0
+
+    # 2. Follow-ups that need a hand: paused (manual) or past-due email steps.
+    due_filter = OutreachEnrollment.state == "PAUSED"
+    due_filter = due_filter | (
+        (OutreachEnrollment.state == "ACTIVE")
+        & OutreachEnrollment.next_send_at.is_not(None)
+        & (OutreachEnrollment.next_send_at <= now)
+    )
+    followups_stmt = (
+        select(OutreachEnrollment, JobCandidate, CandidateProfile, JobDescription)
+        .join(JobCandidate, JobCandidate.id == OutreachEnrollment.job_candidate_id)
+        .join(CandidateProfile, CandidateProfile.id == JobCandidate.candidate_id)
+        .join(JobDescription, JobDescription.id == JobCandidate.job_id)
+        .where(due_filter)
+        .order_by(OutreachEnrollment.next_send_at.asc().nullsfirst())
+    )
+    followup_rows = (await db.execute(followups_stmt.limit(QUEUE_LIMIT))).all()
+    followups = [
+        {
+            "job_id": jc.job_id,
+            "job_title": job.title,
+            "candidate_id": jc.candidate_id,
+            "candidate_name": prof.full_name,
+            "headline": prof.headline,
+            "channel": enr.channel,
+            "step_index": enr.step_index,
+            "state": enr.state,
+            "next_send_at": (
+                enr.next_send_at.isoformat() if enr.next_send_at else None
+            ),
+            "reason": (
+                "Send this LinkedIn follow-up by hand"
+                if enr.state == "PAUSED"
+                else "Follow-up is due"
+            ),
+        }
+        for enr, jc, prof, job in followup_rows
+    ]
+    followups_total = await db.scalar(
+        select(func.count()).select_from(OutreachEnrollment).where(due_filter)
+    ) or 0
+
+    # 3. New candidates from the latest runs — freshly sourced, not yet moved on.
+    new_stmt = (
+        select(JobCandidate, CandidateProfile, JobDescription)
+        .join(CandidateProfile, CandidateProfile.id == JobCandidate.candidate_id)
+        .join(JobDescription, JobDescription.id == JobCandidate.job_id)
+        .where(JobCandidate.stage == "SOURCED")
+        .order_by(JobCandidate.created_at.desc())
+    )
+    new_rows = (await db.execute(new_stmt.limit(QUEUE_LIMIT))).all()
+    new_candidates = [
+        {
+            "job_id": jc.job_id,
+            "job_title": job.title,
+            "candidate_id": jc.candidate_id,
+            "candidate_name": prof.full_name,
+            "headline": prof.headline,
+            "fit_score": prof.fit_score,
+            "created_at": jc.created_at.isoformat() if jc.created_at else None,
+        }
+        for jc, prof, job in new_rows
+    ]
+    new_total = await db.scalar(
+        select(func.count())
+        .select_from(JobCandidate)
+        .where(JobCandidate.stage == "SOURCED")
+    ) or 0
+
+    return {
+        "generated_at": datetime.now(UTC).isoformat(),
+        "counts": {
+            "replies": int(replies_total),
+            "followups": int(followups_total),
+            "new_candidates": int(new_total),
+        },
+        "replies": replies,
+        "followups": followups,
+        "new_candidates": new_candidates,
     }
 
 

@@ -178,6 +178,52 @@ export interface DashboardOverview {
   attention: DashboardAttentionItem[];
 }
 
+// The "Today" worklist — which *person* needs something, in priority order.
+export interface QueueReply {
+  job_id: string;
+  job_title: string;
+  candidate_id: string;
+  candidate_name: string;
+  headline: string | null;
+  outreach_status: OutreachStatus;
+  outreach_channel: OutreachChannel | null;
+}
+
+export interface QueueFollowup {
+  job_id: string;
+  job_title: string;
+  candidate_id: string;
+  candidate_name: string;
+  headline: string | null;
+  channel: OutreachChannel;
+  step_index: number;
+  state: "ACTIVE" | "PAUSED" | "STOPPED" | "COMPLETED";
+  next_send_at: string | null;
+  reason: string;
+}
+
+export interface QueueNewCandidate {
+  job_id: string;
+  job_title: string;
+  candidate_id: string;
+  candidate_name: string;
+  headline: string | null;
+  fit_score: number;
+  created_at: string | null;
+}
+
+export interface DashboardQueue {
+  generated_at: string;
+  counts: {
+    replies: number;
+    followups: number;
+    new_candidates: number;
+  };
+  replies: QueueReply[];
+  followups: QueueFollowup[];
+  new_candidates: QueueNewCandidate[];
+}
+
 export const PIPELINE_STAGES: PipelineStage[] = [
   "SOURCED",
   "SCREENING",

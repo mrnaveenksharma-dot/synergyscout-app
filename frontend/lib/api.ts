@@ -4,6 +4,7 @@ import {
   mockCandidatesForJob,
   mockConnectionStatus,
   mockDashboardOverview,
+  mockDashboardQueue,
   mockJobFunnel,
   mockJobs,
   mockJobCandidateIds,
@@ -21,6 +22,7 @@ import type {
   ConnectionStatus,
   CreateJobRequest,
   DashboardOverview,
+  DashboardQueue,
   Job,
   JobDetail,
   JobFunnel,
@@ -615,6 +617,15 @@ export function fetchDashboardOverview(): Promise<DashboardOverview> {
     "/dashboard/overview",
     { method: "GET" },
     async () => mockDashboardOverview(),
+  );
+}
+
+// The "Today" worklist: replies to act on, follow-ups due, new candidates.
+export function fetchDashboardQueue(): Promise<DashboardQueue> {
+  return withMockFallback(
+    "/dashboard/queue",
+    { method: "GET" },
+    async () => mockDashboardQueue(),
   );
 }
 

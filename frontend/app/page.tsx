@@ -4,75 +4,119 @@ import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
-  AlertTriangle,
   ArrowUpRight,
-  Briefcase,
   CheckCircle2,
+  Clock,
   Loader2,
-  MailCheck,
+  MessageSquareText,
   Plus,
   RefreshCcw,
-  Send,
-  Zap,
+  UserPlus,
 } from "lucide-react";
-import { fetchDashboardOverview, fetchConnectionStatus } from "@/lib/api";
-import { pushToast } from "@/stores/toast";
+import { fetchDashboardQueue } from "@/lib/api";
 import { useAppStore } from "@/stores/app";
-import { MetricCard } from "@/components/dashboard/metric-card";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { JOB_STATUS_META } from "@/lib/types";
-import { PIPELINE_STAGES, PIPELINE_STAGE_META } from "@/lib/types";
+import type {
+  QueueFollowup,
+  QueueNewCandidate,
+  QueueReply,
+} from "@/lib/types";
 
-const toneChip: Record<string, string> = {
-  red: "border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400",
-  blue: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-400",
-  amber: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400",
-  green: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400",
-};
+// Turn an ISO timestamp into a short "3h ago" / "2d ago" relative label.
+function ago(iso: string | null): string {
+  if (!iso) return "";
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.round(diff / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  return `${days}d ago`;
+}
 
-const toneDot: Record<string, string> = {
-  red: "bg-red-500",
-  blue: "bg-blue-500",
-  amber: "bg-amber-500",
-  green: "bg-emerald-500",
-};
+// When a follow-up is due, describe the wait; PAUSED means it needs a hand now.
+function dueLabel(item: QueueFollowup): string {
+  if (item.state === "PAUSED") return "Waiting on you";
+  if (!item.next_send_at) return "Due";
+  const diff = Date.now() - new Date(item.next_send_at).getTime();
+  if (diff <= 0) return "Due now";
+  const hours = Math.round(diff / 3600_000);
+  if (hours < 24) return `Due ${hours}h ago`;
+  return `Due ${Math.round(hours / 24)}d ago`;
+}
+
+function PersonLink({
+  jobId,
+  tab,
+  children,
+}: {
+  jobId: string;
+  tab: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Link
+      href={`/jobs/${jobId}?tab=${tab}`}
+      className="group flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-3.5 shadow-card transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+    >
+      {children}
+    </Link>
+  );
+}
+
+function initials(name: string): string {
+  return name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+function Avatar({ name, tone }: { name: string; tone: string }) {
+  return (
+    <span
+      className={cn(
+        "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+        tone,
+      )}
+    >
+      {initials(name)}
+    </span>
+  );
+}
 
 export default function DashboardPage() {
   const setNewJobDialogOpen = useAppStore((s) => s.setNewJobDialogOpen);
 
-  const { data: overview, refetch: refetchOverview } = useQuery({
-    queryKey: ["dashboard-overview"],
-    queryFn: fetchDashboardOverview,
+  const { data: queue, refetch, isLoading } = useQuery({
+    queryKey: ["dashboard-queue"],
+    queryFn: fetchDashboardQueue,
+    refetchInterval: 60_000,
   });
 
-  const { data: connStatus } = useQuery({
-    queryKey: ["connection-status"],
-    queryFn: fetchConnectionStatus,
-    staleTime: 60_000,
-  });
-
-  const totals = overview?.totals;
-  const funnelTotal = totals?.candidates ?? 0;
-
-  const providerIssues = connStatus
-    ? Object.entries(connStatus.checks).filter(([, c]) => c.configured && c.ok === false)
-    : [];
+  const counts = queue?.counts;
+  const total =
+    (counts?.replies ?? 0) + (counts?.followups ?? 0) + (counts?.new_candidates ?? 0);
 
   return (
-    <div className="mx-auto max-w-6xl px-6 py-8">
+    <div className="mx-auto max-w-4xl px-6 py-8">
       {/* Header */}
       <div className="mb-6 flex items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
-            Command center
+            Today
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Sourcing runs, pipelines and attention across every job.
+            {total > 0
+              ? `${total} thing${total === 1 ? "" : "s"} need your attention.`
+              : "Your worklist — replies to answer, follow-ups due, and new candidates."}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => refetchOverview()}>
+          <Button variant="outline" onClick={() => refetch()}>
             <RefreshCcw className="h-4 w-4" />
             Refresh
           </Button>
@@ -83,213 +127,155 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Metrics */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          label="Jobs"
-          value={totals?.jobs ?? 0}
-          icon={<Briefcase className="h-4 w-4" />}
-          accent="brand"
-          delta={totals?.active_runs ? { text: `${totals.active_runs} running`, positive: true } : null}
-        />
-        <MetricCard
-          label="Candidates in pipeline"
-          value={funnelTotal}
-          icon={<Zap className="h-4 w-4" />}
-          accent="blue"
-        >
-          <div className="mt-2.5 flex h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-            {PIPELINE_STAGES.map((stage) => {
-              const count = totals?.stages[stage] ?? 0;
-              if (count === 0) return null;
-              return (
-                <div
-                  key={stage}
-                  className={cn("h-full", PIPELINE_STAGE_META[stage].bar)}
-                  style={{ width: `${(count / Math.max(funnelTotal, 1)) * 100}%` }}
-                />
-              );
-            })}
-          </div>
-        </MetricCard>
-        <MetricCard
-          label="Verified contacts"
-          value={totals?.verified_contacts ?? 0}
-          icon={<MailCheck className="h-4 w-4" />}
-          accent="emerald"
-          delta={{ text: "email-verified", positive: true }}
-        />
-        <MetricCard
-          label="In outreach"
-          value={totals?.stages.OUTREACH ?? 0}
-          icon={<Send className="h-4 w-4" />}
-          accent="amber"
-          delta={{ text: "to contact", positive: true }}
-        >
-          <div className="mt-2.5 text-[11px] text-slate-400 dark:text-slate-500">
-            <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
-              {totals?.stages.SCREENING ?? 0}
-            </span>{" "}
-            screening ·{" "}
-            <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
-              {(totals?.stages.INTERVIEW ?? 0) + (totals?.stages.OFFER ?? 0)}
-            </span>{" "}
-            interview/offer
-          </div>
-        </MetricCard>
-      </div>
-
-      {/* Attention queue */}
-      <section className="mt-6">
-        <h2 className="mb-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
-          Needs attention
-        </h2>
-        {overview && overview.attention.length === 0 ? (
-          <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs text-slate-500 shadow-card dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-            All clear — no jobs need attention right now.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {overview?.attention.map((item, i) => (
-              <Link
-                key={`${item.job_id}-${i}`}
-                href={`/jobs/${item.job_id}`}
-                className="group flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-card transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
-              >
-                <span className={cn("mt-1 h-2 w-2 shrink-0 rounded-full", toneDot[item.tone])} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
-                    {item.reason}
-                  </p>
-                  <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                    {item.job_title}
-                  </p>
-                  <p className="mt-1 line-clamp-2 text-[11px] text-slate-400 dark:text-slate-500">
-                    {item.detail}
-                  </p>
-                </div>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-brand dark:text-slate-600 dark:group-hover:text-brand-light" />
-              </Link>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Jobs overview */}
-      <section className="mt-6">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">All jobs</h2>
-          <Link href="/jobs" className="text-xs font-medium text-brand hover:underline dark:text-brand-light">
-            View all jobs
-          </Link>
+      {isLoading && (
+        <div className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white py-16 text-sm text-slate-400 shadow-card dark:border-slate-800 dark:bg-slate-900">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading your worklist…
         </div>
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900">
-          {!overview && (
-            <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-400">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading…
-            </div>
+      )}
+
+      {queue && total === 0 && (
+        <div className="flex flex-col items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-16 text-center shadow-card dark:border-slate-800 dark:bg-slate-900">
+          <CheckCircle2 className="h-8 w-8 text-emerald-500" />
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+            You&apos;re all caught up
+          </p>
+          <p className="max-w-sm text-xs text-slate-400">
+            No replies to answer, no follow-ups due, and no new candidates waiting.
+            New sourcing results will show up here.
+          </p>
+          <Button size="sm" className="mt-1" onClick={() => setNewJobDialogOpen(true)}>
+            <Plus className="h-3.5 w-3.5" />
+            Start a new job
+          </Button>
+        </div>
+      )}
+
+      {queue && total > 0 && (
+        <div className="space-y-8">
+          {/* 1. Replies to answer */}
+          {queue.replies.length > 0 && (
+            <Section
+              icon={<MessageSquareText className="h-4 w-4" />}
+              title="Replies to answer"
+              count={counts?.replies ?? 0}
+              accent="text-emerald-600 dark:text-emerald-400"
+              subtitle="Candidates who wrote back and are waiting on you."
+            >
+              {queue.replies.map((r: QueueReply) => (
+                <PersonLink key={`${r.job_id}-${r.candidate_id}`} jobId={r.job_id} tab="outreach">
+                  <Avatar name={r.candidate_name} tone="bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                      {r.candidate_name}
+                    </p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      {r.headline || r.job_title}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">
+                    {r.outreach_status === "INTERESTED" ? "Interested" : "Replied"}
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-brand dark:text-slate-600 dark:group-hover:text-brand-light" />
+                </PersonLink>
+              ))}
+            </Section>
           )}
-          {overview && overview.jobs.length === 0 && (
-            <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
-              <p className="text-sm font-medium text-slate-600 dark:text-slate-300">No jobs yet</p>
-              <p className="max-w-sm text-xs text-slate-400">
-                Create your first job and the sourcing engine will start hunting candidates.
-              </p>
-              <Button size="sm" className="mt-1" onClick={() => setNewJobDialogOpen(true)}>
-                <Plus className="h-3.5 w-3.5" />
-                Create a job
-              </Button>
-            </div>
+
+          {/* 2. Follow-ups due */}
+          {queue.followups.length > 0 && (
+            <Section
+              icon={<Clock className="h-4 w-4" />}
+              title="Follow-ups due"
+              count={counts?.followups ?? 0}
+              accent="text-amber-600 dark:text-amber-400"
+              subtitle="Cadence steps that need a hand — send them or let the timing lapse."
+            >
+              {queue.followups.map((f: QueueFollowup) => (
+                <PersonLink key={f.candidate_id + f.job_id} jobId={f.job_id} tab="outreach">
+                  <Avatar name={f.candidate_name} tone="bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                      {f.candidate_name}
+                    </p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      {f.reason} · {f.job_title}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">
+                    {dueLabel(f)}
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-brand dark:text-slate-600 dark:group-hover:text-brand-light" />
+                </PersonLink>
+              ))}
+            </Section>
           )}
-          {overview && overview.jobs.length > 0 && (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-              {overview.jobs.map((job) => {
-                const meta = JOB_STATUS_META[job.status];
-                const total = Math.max(job.candidate_count, 1);
-                return (
-                  <li key={job.id}>
-                    <Link href={`/jobs/${job.id}`} className="group flex flex-col gap-2 p-4 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-medium text-slate-900 group-hover:text-brand dark:text-slate-100 dark:group-hover:text-brand-light">
-                            {job.title}
-                          </span>
-                          <span
-                            className={cn(
-                              "rounded border px-1.5 py-px text-[10px] font-medium",
-                              toneChip[meta.color],
-                            )}
-                          >
-                            {meta.label}
-                          </span>
-                        </div>
-                        <div className="mt-2 flex h-1.5 w-full max-w-md overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                          {PIPELINE_STAGES.map((stage) => {
-                            const count = job.stages[stage] ?? 0;
-                            if (count === 0) return null;
-                            return (
-                              <div
-                                key={stage}
-                                className={cn("h-full", PIPELINE_STAGE_META[stage].bar)}
-                                style={{ width: `${(count / total) * 100}%` }}
-                              />
-                            );
-                          })}
-                        </div>
-                        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
-                          {PIPELINE_STAGES.filter((s) => (job.stages[s] ?? 0) > 0).map((s) => (
-                            <span key={s} className="flex items-center gap-1 text-[10px] text-slate-400">
-                              <span className={cn("h-1 w-1 rounded-full", PIPELINE_STAGE_META[s].dot)} />
-                              {PIPELINE_STAGE_META[s].label} {job.stages[s]}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                      <span className="flex shrink-0 items-center gap-1 font-mono text-xs tabular-nums text-slate-400">
-                        {job.candidate_count} candidate{job.candidate_count === 1 ? "" : "s"}
-                        <ArrowUpRight className="h-3.5 w-3.5 text-slate-300 transition-colors group-hover:text-brand dark:text-slate-600 dark:group-hover:text-brand-light" />
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+
+          {/* 3. New candidates */}
+          {queue.new_candidates.length > 0 && (
+            <Section
+              icon={<UserPlus className="h-4 w-4" />}
+              title="New candidates"
+              count={counts?.new_candidates ?? 0}
+              accent="text-blue-600 dark:text-blue-400"
+              subtitle="Freshly sourced people, newest first. Screen them into the funnel."
+            >
+              {queue.new_candidates.map((n: QueueNewCandidate) => (
+                <PersonLink key={n.candidate_id + n.job_id} jobId={n.job_id} tab="sourcing">
+                  <Avatar name={n.candidate_name} tone="bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                      {n.candidate_name}
+                    </p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      {n.headline || n.job_title}
+                    </p>
+                  </div>
+                  {n.fit_score > 0 && (
+                    <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      {Math.round(n.fit_score)}
+                    </span>
+                  )}
+                  <span className="hidden shrink-0 text-[11px] text-slate-400 sm:inline">
+                    {ago(n.created_at)}
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-brand dark:text-slate-600 dark:group-hover:text-brand-light" />
+                </PersonLink>
+              ))}
+            </Section>
           )}
         </div>
-      </section>
-
-      {/* Provider health */}
-      {providerIssues.length > 0 && (
-        <section className="mt-6">
-          <div className="mb-3 flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 text-amber-500" />
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Provider issues
-            </h2>
-          </div>
-          <div className="space-y-2">
-            {providerIssues.map(([name, check]) => (
-              <Link
-                key={name}
-                href="/settings"
-                className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs dark:border-amber-500/30 dark:bg-amber-500/10"
-              >
-                <div className="min-w-0">
-                  <span className="font-medium capitalize text-amber-800 dark:text-amber-300">
-                    {name}
-                  </span>
-                  <span className="ml-2 text-amber-700/80 dark:text-amber-300/70">
-                    {check.message}
-                  </span>
-                </div>
-                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-              </Link>
-            ))}
-          </div>
-        </section>
       )}
     </div>
+  );
+}
+
+function Section({
+  icon,
+  title,
+  count,
+  accent,
+  subtitle,
+  children,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  count: number;
+  accent: string;
+  subtitle: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section>
+      <div className="mb-3 flex items-center gap-2">
+        <span className={accent}>{icon}</span>
+        <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+        <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+          {count}
+        </span>
+      </div>
+      <p className="mb-3 text-xs text-slate-400 dark:text-slate-500">{subtitle}</p>
+      <div className="space-y-2">{children}</div>
+    </section>
   );
 }

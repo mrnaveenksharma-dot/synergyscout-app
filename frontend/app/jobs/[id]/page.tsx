@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Play } from "lucide-react";
 import {
@@ -44,8 +44,15 @@ const STAGE_TAB: Partial<Record<PipelineStage, Tab>> = {
 export default function JobDetailPage() {
   const params = useParams<{ id: string }>();
   const id = params.id;
+  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const [tab, setTab] = React.useState<Tab>("overview");
+
+  // Deep-links from the dashboard worklist land on a specific tab (?tab=outreach).
+  React.useEffect(() => {
+    const t = searchParams.get("tab");
+    if (t && t in TAB_LABEL) setTab(t as Tab);
+  }, [searchParams]);
 
   const { data: job, isLoading, isError } = useQuery({
     queryKey: ["job", id],

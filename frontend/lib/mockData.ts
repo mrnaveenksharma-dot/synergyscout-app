@@ -4,6 +4,7 @@ import type {
   ConnectionStatus,
   DashboardAttentionItem,
   DashboardOverview,
+  DashboardQueue,
   DiscoveryStatus,
   Job,
   JobCandidate,
@@ -576,6 +577,67 @@ export function mockDashboardOverview(): DashboardOverview {
     },
     jobs: jobRows,
     attention,
+  };
+}
+
+export function mockDashboardQueue(): DashboardQueue {
+  const replies: DashboardQueue["replies"] = [];
+  const followups: DashboardQueue["followups"] = [];
+  const newCandidates: DashboardQueue["new_candidates"] = [];
+
+  for (const job of mockJobs) {
+    const cands = mockCandidatesForJob(job.id);
+    for (const c of cands) {
+      if (c.outreach_status === "RESPONDED" || c.outreach_status === "INTERESTED") {
+        replies.push({
+          job_id: job.id,
+          job_title: job.title,
+          candidate_id: c.id,
+          candidate_name: c.full_name,
+          headline: c.headline ?? null,
+          outreach_status: c.outreach_status,
+          outreach_channel: c.outreach_channel ?? null,
+        });
+      }
+      if (c.stage === "SOURCED") {
+        newCandidates.push({
+          job_id: job.id,
+          job_title: job.title,
+          candidate_id: c.id,
+          candidate_name: c.full_name,
+          headline: c.headline ?? null,
+          fit_score: c.fit_score,
+          created_at: c.created_at ?? null,
+        });
+      }
+      // Demo a follow-up that needs a hand for anyone already contacted on LinkedIn.
+      if (c.outreach_status === "CONTACTED" && c.outreach_channel === "LINKEDIN") {
+        followups.push({
+          job_id: job.id,
+          job_title: job.title,
+          candidate_id: c.id,
+          candidate_name: c.full_name,
+          headline: c.headline ?? null,
+          channel: "LINKEDIN",
+          step_index: 1,
+          state: "PAUSED",
+          next_send_at: null,
+          reason: "Send this LinkedIn follow-up by hand",
+        });
+      }
+    }
+  }
+
+  return {
+    generated_at: new Date().toISOString(),
+    counts: {
+      replies: replies.length,
+      followups: followups.length,
+      new_candidates: newCandidates.length,
+    },
+    replies,
+    followups,
+    new_candidates: newCandidates,
   };
 }
 

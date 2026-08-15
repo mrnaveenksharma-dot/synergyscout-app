@@ -11,6 +11,7 @@ import {
   FolderOpen,
   LayoutDashboard,
   ListChecks,
+  Send,
   Settings,
   Sparkles,
   Zap,
@@ -64,6 +65,17 @@ const NAV_GROUPS: NavGroup[] = [
         label: "Sourcing runs",
         icon: Zap,
         match: (p) => p.startsWith("/runs"),
+      },
+    ],
+  },
+  {
+    label: "Outreach",
+    items: [
+      {
+        href: "/outreach",
+        label: "Outreach",
+        icon: Send,
+        match: (p) => p.startsWith("/outreach"),
       },
     ],
   },

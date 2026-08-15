@@ -847,7 +847,23 @@ Updated as work lands. Each line names the commit so the code is findable.
   → email switch, pause when no email) and `test_cadence_draft.py` (LLM extract,
   decline forces REJECTED, fallback hard-no + neutral, per-step drafts). 531
   tests, ruff clean, pyright clean, `tsc --noEmit` clean.
-- [ ] 6.1 + 6.2 — Today dashboard and Outreach nav
+- [x] 6.1 + 6.2 — Today dashboard and Outreach nav.
+  Rebuilt the dashboard home (`frontend/app/page.tsx`) from a report of counters
+  and jobs into a candidate-level **worklist** in priority order: (1) replies to
+  answer (RESPONDED/INTERESTED), (2) follow-ups due (a PAUSED manual step or an
+  ACTIVE email step past its send time), (3) new candidates (stage SOURCED),
+  newest first. Each row deep-links to the person on their job page via a new
+  `?tab=` query param (job detail reads it with `useSearchParams`). Backend:
+  new `GET /dashboard/queue` (`dashboard.py`) returns the three sections with true
+  totals, capped at `QUEUE_LIMIT=50`; future-dated email steps stay off the list
+  because they auto-send themselves. Added the **Outreach** sidebar section
+  (`components/sidebar.tsx`) and a cross-job Outreach page
+  (`frontend/app/outreach/page.tsx`) showing replies + follow-ups. Frontend types
+  (`DashboardQueue`, `QueueReply`, `QueueFollowup`, `QueueNewCandidate`), the
+  `fetchDashboardQueue` helper, and a `mockDashboardQueue` producer. Tests:
+  `test_dashboard_queue.py` (4 — replies surface, only SOURCED are "new", paused +
+  overdue followups appear but future ones don't, empty queue). 536 tests, ruff
+  clean, pyright clean, `tsc --noEmit` clean.
 
 ---
 
