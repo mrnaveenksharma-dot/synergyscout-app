@@ -270,6 +270,7 @@ export function createJob(payload: CreateJobRequest): Promise<Job> {
         status: "QUEUED",
         progress: 0,
         parsed_skills: ["Python", "FastAPI", "PostgreSQL"],
+        inferred_skills: [],
         generated_xray_queries: [
           `site:linkedin.com/in "${payload.title}"`,
           'site:github.com "python" "backend"',
@@ -281,6 +282,29 @@ export function createJob(payload: CreateJobRequest): Promise<Job> {
       };
       mockJobs.unshift(job);
       return job;
+    },
+  );
+}
+
+// Replace the AI-inferred skills for a job (recruiter removed one the AI got
+// wrong) and get back the job with its Boolean search rebuilt to match.
+export function updateJobSkills(
+  jobId: string,
+  inferredSkills: Record<string, string[]>,
+): Promise<JobDetail> {
+  return withMockFallback(
+    `/jobs/${jobId}/skills`,
+    { method: "PATCH", body: { inferred_skills: inferredSkills } },
+    async () => {
+      await simulateDelay(300);
+      const job = mockJobs.find((j) => j.id === jobId);
+      if (!job) throw new Error(`Job ${jobId} not found`);
+      job.inferred_skills = inferredSkills;
+      return {
+        ...job,
+        raw_text: job.raw_text ?? "",
+        candidate_count: mockCandidatesForJob(jobId).length,
+      };
     },
   );
 }
@@ -375,6 +399,8 @@ export function fetchCandidates(params: {
   search?: string;
   min_fit_score?: number;
   has_contact?: boolean;
+  has_verified_email?: boolean;
+  sort?: "fit" | "priority";
   limit?: number;
   offset?: number;
 }): Promise<CandidateListResponse> {
@@ -384,6 +410,9 @@ export function fetchCandidates(params: {
     qs.set("min_fit_score", String(params.min_fit_score));
   if (params.has_contact !== undefined)
     qs.set("has_contact", String(params.has_contact));
+  if (params.has_verified_email !== undefined)
+    qs.set("has_verified_email", String(params.has_verified_email));
+  if (params.sort) qs.set("sort", params.sort);
   qs.set("limit", String(params.limit ?? 50));
   qs.set("offset", String(params.offset ?? 0));
 
@@ -411,8 +440,22 @@ export function fetchCandidates(params: {
           buildMockCandidateDetail(c).contacts.some((ct) => ct.is_verified),
         );
       }
+      if (params.has_verified_email) {
+        items = items.filter((c) =>
+          buildMockCandidateDetail(c).contacts.some(
+            (ct) => ct.is_verified && !!ct.email,
+          ),
+        );
+      }
       const offset = params.offset ?? 0;
       const limit = params.limit ?? 50;
+      if (params.sort === "priority") {
+        items = [...items].sort(
+          (a, b) =>
+            (b.outreach_priority?.score ?? -1) -
+            (a.outreach_priority?.score ?? -1),
+        );
+      }
       return { items: items.slice(offset, offset + limit), total: items.length };
     },
   );
@@ -486,9 +529,10 @@ export function fetchJobFunnel(jobId: string): Promise<JobFunnel> {
 export function draftOutreachMessage(
   jobId: string,
   candidateId: string,
+  variant: "message" | "connect" = "message",
 ): Promise<{ candidate_id: string; message: string }> {
   return withMockFallback(
-    `/jobs/${jobId}/candidates/${candidateId}/outreach-draft`,
+    `/jobs/${jobId}/candidates/${candidateId}/outreach-draft?variant=${variant}`,
     { method: "POST", timeoutMs: 30000 },
     async () => {
       await simulateDelay(900);
@@ -496,6 +540,11 @@ export function draftOutreachMessage(
       const job = mockJobs.find((j) => j.id === jobId);
       const name = candidate?.full_name.split(" ")[0] ?? "there";
       const company = candidate?.current_company ? ` at ${candidate.current_company}` : "";
+      if (variant === "connect") {
+        // A connection-request note is capped at 200 characters.
+        const note = `Hi ${name}, your background looks like a strong fit for the ${job?.title ?? "role"} I'm hiring for. Open to a quick chat?`;
+        return { candidate_id: candidateId, message: note.slice(0, 200) };
+      }
       return {
         candidate_id: candidateId,
         message: `Hi ${name}, I came across your profile${company} while looking for ${job?.title ?? "this role"} candidates — your background looks like a strong fit. Would you be open to a quick chat about the role?`,

@@ -25,3 +25,16 @@ out/
 .idea/
 .vscode/
 *.log
+
+# Vercel
+.vercel/
+
+# Local AI-tool scratch dirs (not part of the app)
+.impeccable/
+.ua/
+
+# graphify caches (regenerated locally; don't commit)
+graphify-out/cache/
+**/graphify-out/cache/
+frontend/graphify-out/
+extension/graphify-out/

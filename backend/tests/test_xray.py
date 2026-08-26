@@ -38,7 +38,7 @@ def searches(monkeypatch) -> dict[str, list[str]]:
     """
     seen: list[str] = []
 
-    async def fake_search(query, *, scope="linkedin"):
+    async def fake_search(query, *, scope="linkedin", paid=False):
         seen.append(query)
         return [result(f"https://linkedin.com/in/person-{len(seen)}")]
 
@@ -102,7 +102,7 @@ async def test_a_query_that_found_only_duplicates_reports_zero_new(monkeypatch, 
     is a paid request that bought nothing, and it is indistinguishable from a
     productive one if only the total is logged.
     """
-    async def same_person(query, *, scope="linkedin"):
+    async def same_person(query, *, scope="linkedin", paid=False):
         return [result("https://linkedin.com/in/jane-doe")]
 
     monkeypatch.setattr(xray, "xray_search", same_person)
@@ -152,7 +152,7 @@ async def test_url_shapes_of_one_profile_collapse_to_one_record(monkeypatch):
     ]
     calls = {"n": 0}
 
-    async def fake_search(query, *, scope="linkedin"):
+    async def fake_search(query, *, scope="linkedin", paid=False):
         idx = calls["n"]
         calls["n"] += 1
         return [result(shapes[idx])]
@@ -163,7 +163,7 @@ async def test_url_shapes_of_one_profile_collapse_to_one_record(monkeypatch):
 
 
 async def test_a_result_with_no_url_is_skipped_not_stored(monkeypatch):
-    async def fake_search(query, *, scope="linkedin"):
+    async def fake_search(query, *, scope="linkedin", paid=False):
         return [{"url": None, "title": "no link"}, result("https://linkedin.com/in/ok")]
 
     monkeypatch.setattr(xray, "xray_search", fake_search)
@@ -175,7 +175,7 @@ async def test_the_free_serp_fields_survive_the_runner(monkeypatch):
     """The pre-screen reads `title` and `snippet` to decide what gets profiled
     first, so the runner losing them would silently undo B1.
     """
-    async def fake_search(query, *, scope="linkedin"):
+    async def fake_search(query, *, scope="linkedin", paid=False):
         return [
             result(
                 "https://linkedin.com/in/jane-doe",

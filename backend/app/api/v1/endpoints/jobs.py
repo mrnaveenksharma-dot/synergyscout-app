@@ -28,13 +28,14 @@ from app.schemas.job import (
     JobFunnel,
     JobList,
     JobRead,
+    JobSkillsUpdate,
     OutreachEnrollmentRead,
     OutreachEventRead,
     OutreachReplyRequest,
     OutreachReplyResult,
     OutreachSendRequest,
 )
-from app.services import cadence, cadence_draft, outreach
+from app.services import cadence, cadence_draft, jd_parser, outreach
 from app.utils.llm import chat_json
 
 logger = logging.getLogger(__name__)
@@ -43,13 +44,35 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 @router.post("", response_model=JobRead, status_code=201)
 async def create_job(payload: JobCreate, db: AsyncSession = Depends(get_db)) -> JobDescription:
-    """Create a JD record. Pipeline is triggered separately via /run."""
+    """Create a JD record and immediately parse + complete it.
+
+    Parsing runs here (not only at sourcing time) so the recruiter sees what the
+    AI understood — including the skills it INFERRED to complete a thin JD — and
+    can edit them before spending anything. The pipeline re-parses at run time,
+    but any inferred-skill edits made here are preserved (see Pipeline.run).
+    """
     job = JobDescription(
         title=payload.title,
         raw_text=payload.raw_text,
         location_constraints=payload.location_constraints,
         status="DRAFT",
     )
+    try:
+        parsed = await jd_parser.parse_job_description(payload.raw_text)
+        # Recruiter-entered location wins over the JD's own guess.
+        parsed.location_constraints = payload.location_constraints
+        parsed.location_strategy = jd_parser._location_strategy(payload.location_constraints)
+        parsed.xray_queries = jd_parser._build_boolean_queries(parsed)
+        job.title = parsed.title or payload.title
+        job.parsed_skills = parsed.skills
+        job.inferred_skills = parsed.inferred_skills
+        job.generated_xray_queries = parsed.xray_queries
+        job.boolean_buckets = parsed.bucket_breakdown()
+    except Exception:
+        # Never block job creation on a parse hiccup — the pipeline will parse
+        # again at run time. The job is still created as a plain DRAFT.
+        logger.exception("create_job: JD parse failed for %r; saving unparsed", payload.title)
+
     db.add(job)
     await db.commit()
     await db.refresh(job)
@@ -75,6 +98,44 @@ async def get_job(job_id: str, db: AsyncSession = Depends(get_db)) -> JobDescrip
     job = await db.get(JobDescription, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
+    return job
+
+
+@router.patch("/{job_id}/skills", response_model=JobDetail)
+async def update_job_skills(
+    job_id: str,
+    payload: JobSkillsUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> JobDescription:
+    """Replace the AI-inferred skills and rebuild the Boolean search.
+
+    The recruiter removed (or edited) a skill Synergy Scout inferred; save the
+    new inferred set and re-run the deterministic builder so the queries shown
+    below the JD match. Stated skills and the JD text are untouched.
+    """
+    job = await db.get(JobDescription, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    cleaned = jd_parser._dedupe_inferred(
+        job.parsed_skills or {}, jd_parser._coerce_skill_map(payload.inferred_skills)
+    )
+    job.inferred_skills = cleaned
+
+    parsed = jd_parser.ParsedJob(
+        title=job.title,
+        seniority=jd_parser._extract_seniority(job.raw_text, job.title),
+        skills=job.parsed_skills or {},
+        inferred_skills=cleaned,
+        location_constraints=job.location_constraints,
+        location_strategy=jd_parser._location_strategy(job.location_constraints),
+    )
+    parsed.xray_queries = jd_parser._build_boolean_queries(parsed)
+    job.generated_xray_queries = parsed.xray_queries
+    job.boolean_buckets = parsed.bucket_breakdown()
+
+    await db.commit()
+    await db.refresh(job)
     return job
 
 
@@ -265,9 +326,16 @@ async def get_job_funnel(job_id: str, db: AsyncSession = Depends(get_db)) -> dic
 async def draft_outreach(
     job_id: str,
     candidate_id: str,
+    variant: str = "message",
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Draft a personalized LinkedIn opening message for a candidate.
+
+    ``variant`` picks the length:
+      * "message" (default) — a normal LinkedIn message to someone you're
+        already connected to. No hard length limit.
+      * "connect" — a note attached to a connection request. LinkedIn caps
+        these at 200 characters, so we ask for a tight note and enforce the cap.
 
     Uses the configured LLM. Degrades to a deterministic template when no
     LLM endpoint is configured or the call fails.
@@ -286,7 +354,10 @@ async def draft_outreach(
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    draft = await _llm_outreach_draft(job, profile)
+    short = variant == "connect"
+    draft = await _llm_outreach_draft(job, profile, short=short)
+    if short:
+        draft = _clamp_connect_note(draft)
     return {"candidate_id": candidate_id, "message": draft}
 
 
@@ -434,23 +505,71 @@ async def get_candidate_enrollment(
     ).scalars().first()
 
 
-def _fallback_outreach(job: JobDescription, profile: CandidateProfile) -> str:
+def _fallback_outreach(job: JobDescription, profile: CandidateProfile, *, short: bool = False) -> str:
+    first = profile.full_name.split()[0] if profile.full_name else "there"
+    if short:
+        # A connection-request note: must stay under 200 characters, so keep it
+        # to one tight sentence with a single ask.
+        note = (
+            f"Hi {first}, your background looks like a strong fit for a {job.title} "
+            f"role I'm hiring for. Open to a quick chat?"
+        )
+        return _clamp_connect_note(note)
     company = f" at {profile.current_company}" if profile.current_company else ""
     return (
-        f"Hi {profile.full_name.split()[0]}, I came across your profile{company} while "
+        f"Hi {first}, I came across your profile{company} while "
         f"looking for {job.title} candidates. Your background in "
         f"{profile.headline or 'software engineering'} looks like a strong fit. "
         f"Would you be open to a quick chat about the role? Happy to share more details."
     )
 
 
-async def _llm_outreach_draft(job: JobDescription, profile: CandidateProfile) -> str:
-    """Ask the LLM for a short, personal LinkedIn cold message. Template fallback."""
-    system = (
-        "You write concise, warm LinkedIn cold outreach messages for recruiters. "
-        "Never mention being a bot or an AI. 2-4 short sentences, one clear ask "
-        "(a quick chat). No hashtags, no emoji, no placeholders. Return JSON "
-        'with a single "message" field.'
+# LinkedIn caps a connection-request note at 200 characters. Trim on a word
+# boundary so we never send a note that LinkedIn would silently cut mid-word.
+CONNECT_NOTE_LIMIT = 200
+
+
+def _clamp_connect_note(text: str) -> str:
+    text = (text or "").strip()
+    if len(text) <= CONNECT_NOTE_LIMIT:
+        return text
+    clipped = text[:CONNECT_NOTE_LIMIT]
+    # Prefer to end at the last space so we don't chop a word in half.
+    cut = clipped.rfind(" ")
+    if cut >= CONNECT_NOTE_LIMIT - 40:  # only if that space is reasonably near the end
+        clipped = clipped[:cut]
+    return clipped.rstrip()
+
+
+async def _llm_outreach_draft(
+    job: JobDescription, profile: CandidateProfile, *, short: bool = False
+) -> str:
+    """Ask the LLM for a short, personal LinkedIn cold message. Template fallback.
+
+    When ``short`` is set, we're writing a connection-request note (LinkedIn caps
+    these at 200 characters), so we ask for a much tighter message and a hard
+    character budget the model is told to respect.
+    """
+    if short:
+        system = (
+            "You write concise, warm LinkedIn connection-request notes for "
+            "recruiters. This note is attached to a connection request and MUST "
+            "be UNDER 200 characters total — count characters, not words. Write "
+            "1-2 short sentences with one clear ask (a quick chat). Never mention "
+            "being a bot or an AI. No hashtags, no emoji, no placeholders. Return "
+            'JSON with a single "message" field.'
+        )
+    else:
+        system = (
+            "You write concise, warm LinkedIn cold outreach messages for recruiters. "
+            "Never mention being a bot or an AI. 2-4 short sentences, one clear ask "
+            "(a quick chat). No hashtags, no emoji, no placeholders. Return JSON "
+            'with a single "message" field.'
+        )
+    ask = (
+        "Write the connection-request note (UNDER 200 characters)."
+        if short
+        else "Write the outreach message."
     )
     user = (
         f"Job: {job.title}\n"
@@ -460,9 +579,9 @@ async def _llm_outreach_draft(job: JobDescription, profile: CandidateProfile) ->
         f"Current role: {profile.headline or 'n/a'}\n"
         f"Current company: {profile.current_company or 'n/a'}\n"
         f"Reason they might fit: {profile.fit_rationale or 'strong overall background'}\n\n"
-        f"Write the outreach message."
+        f"{ask}"
     )
     result = await chat_json(system, user)
     if result and isinstance(result, dict) and result.get("message"):
         return str(result["message"]).strip()
-    return _fallback_outreach(job, profile)
+    return _fallback_outreach(job, profile, short=short)

@@ -35,6 +35,7 @@ from typing import Any
 import httpx
 
 from app.core.http import client_ctx
+from app.core.config import get_settings
 from app.services import hunter
 from app.services.providers import verify_email
 
@@ -76,6 +77,12 @@ class WaterfallEnricher:
         caller's own guess, kept as a fallback for when that lookup fails or the
         Hunter allowance is spent.
         """
+        # Contact discovery master switch. When off, we never try to find or
+        # verify an email — outreach happens on LinkedIn via the extension — so
+        # we short-circuit here and every candidate comes back UNRESOLVED.
+        if not get_settings().contact_discovery_enabled:
+            return self._unresolved()
+
         # Step 1: Regex Extraction from extracted text
         regex_email = self._extract_regex_email(bio_text)
         if regex_email:

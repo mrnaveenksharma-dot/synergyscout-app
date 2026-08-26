@@ -44,41 +44,41 @@ export function InterviewTab({ candidates, onPatch }: JobTabProps) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <h2 className="text-sm font-semibold text-ink">
             Interview &amp; offer
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-0.5 text-xs text-ink-soft">
             Track candidates through interviews, offers and hires.
           </p>
         </div>
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter interview…"
-            className="h-9 w-52 rounded-md border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-brand-light focus:outline-none focus:ring-2 focus:ring-brand-light/30 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            className="h-9 w-52 rounded-md border border-line bg-surface pl-8 pr-3 text-xs text-ink placeholder:text-muted focus:border-accent-light focus:outline-none focus:ring-2 focus:ring-accent-light/30 dark:border-line dark:bg-surface dark:text-muted"
           />
         </div>
       </div>
 
       {pool.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-300 py-16 text-center dark:border-slate-700">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800">
-            <SearchX className="h-6 w-6 text-slate-400" />
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line py-16 text-center dark:border-line">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-canvas">
+            <SearchX className="h-6 w-6 text-muted" />
           </div>
           <div>
-            <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+            <p className="text-sm font-medium text-ink">
               No interviews yet
             </p>
-            <p className="mt-0.5 text-xs text-slate-400">
+            <p className="mt-0.5 text-xs text-muted">
               Candidates reach this stage after a successful outreach.
             </p>
           </div>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900">
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-card dark:border-line dark:bg-surface">
+          <ul className="divide-y divide-hairline">
             {pool.map((candidate) => {
               const meta = PIPELINE_STAGE_META[candidate.stage];
               const next = nextStage(candidate.stage);
@@ -90,14 +90,14 @@ export function InterviewTab({ candidates, onPatch }: JobTabProps) {
                     </Avatar>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                        <span className="truncate text-sm font-medium text-ink">
                           {candidate.full_name}
                         </span>
                         <span className={cn("rounded border px-1.5 py-px text-[10px] font-medium", meta.chip)}>
                           {meta.label}
                         </span>
                       </div>
-                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      <p className="truncate text-xs text-ink-soft">
                         {candidate.headline}
                         {candidate.current_company ? ` · ${candidate.current_company}` : ""}
                       </p>

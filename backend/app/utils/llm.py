@@ -11,6 +11,7 @@ OpenRouter, …). When OPENAI_BASE_URL is unset it defaults to api.openai.com.
 
 import json
 import logging
+import re
 from typing import Any
 
 from openai import AsyncOpenAI
@@ -25,6 +26,44 @@ DEFAULT_CHAT_MODEL = "gpt-4o-mini"
 
 _client: AsyncOpenAI | None = None
 _client_signature: tuple[str, str] | None = None  # (base_url, api_key) it was built with
+
+
+# Some OpenAI-compatible gateways (OmniRouter, LiteLLM, Ollama, LM Studio) ignore
+# ``response_format={"type":"json_object"}`` and wrap their JSON in a Markdown
+# ```json fence, or emit prose around it. ``json.loads`` then fails on the very
+# response that *does* contain valid JSON, and the caller falls back to a
+# non-LLM default — which is exactly why every candidate's AI summary was
+# identical (the headline fallback). Strip the fence / dig out the object before
+# parsing so those gateways work like api.openai.com.
+_JSON_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
+
+
+def _parse_json_lenient(content: str | None) -> dict[str, Any] | None:
+    """Parse a JSON object out of a model response, tolerating code fences.
+
+    Returns the parsed dict, or ``None`` when nothing JSON-like is present.
+    """
+    if not content:
+        return None
+    text = content.strip()
+    # Drop a leading ```json (or ```) fence and a trailing ``` if present.
+    if text.startswith("```"):
+        text = _JSON_FENCE_RE.sub("", text).strip()
+    try:
+        parsed = json.loads(text)
+        return parsed if isinstance(parsed, dict) else None
+    except (json.JSONDecodeError, ValueError):
+        pass
+    # Last resort: grab the outermost {...} block and try that.
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end > start:
+        try:
+            parsed = json.loads(text[start : end + 1])
+            return parsed if isinstance(parsed, dict) else None
+        except (json.JSONDecodeError, ValueError):
+            return None
+    return None
 
 
 def _base_url() -> str:
@@ -69,18 +108,23 @@ async def chat_json(system: str, user: str, *, model: str | None = None) -> dict
         )
         content = resp.choices[0].message.content
         _record_llm_usage(kwargs["model"], resp)
-        return json.loads(content) if content else None
+        parsed = _parse_json_lenient(content)
+        if parsed is not None:
+            return parsed
+        # The endpoint accepted response_format but still returned something we
+        # could not parse (e.g. a fenced block). Fall through to the plain retry.
+        logger.warning("chat_json: response_format reply not parseable; retrying plain")
     except Exception:
         # Some OpenAI-compatible local servers ignore or reject response_format.
         logger.warning("chat_json with response_format failed; retrying without it")
-        try:
-            resp = await client.chat.completions.create(**kwargs)
-            content = resp.choices[0].message.content
-            _record_llm_usage(kwargs["model"], resp)
-            return json.loads(content) if content else None
-        except Exception:
-            logger.exception("chat_json failed")
-            return None
+    try:
+        resp = await client.chat.completions.create(**kwargs)
+        content = resp.choices[0].message.content
+        _record_llm_usage(kwargs["model"], resp)
+        return _parse_json_lenient(content)
+    except Exception:
+        logger.exception("chat_json failed")
+        return None
 
 
 def _record_llm_usage(model: str, resp: Any) -> None:

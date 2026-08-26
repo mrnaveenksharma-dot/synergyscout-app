@@ -126,7 +126,7 @@ export function ModelPicker({ baseUrl, apiKey, value, onChange }: ModelPickerPro
             <button
               type="button"
               onClick={() => onChange("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink-soft "
             >
               <X className="h-4 w-4" />
             </button>
@@ -153,7 +153,7 @@ export function ModelPicker({ baseUrl, apiKey, value, onChange }: ModelPickerPro
           className={cn(
             "flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs",
             verifyState === "checking" &&
-              "border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400",
+              "border-line bg-canvas text-ink-soft dark:border-line dark:bg-surface dark:text-muted",
             verifyState === "ok" &&
               "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400",
             verifyState === "fail" &&
@@ -190,7 +190,7 @@ export function ModelPicker({ baseUrl, apiKey, value, onChange }: ModelPickerPro
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
-            className="flex w-full items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="flex w-full items-center justify-between rounded-md border border-line bg-canvas px-3 py-2 text-xs text-ink-soft hover:bg-canvas dark:border-line dark:bg-surface dark:text-muted dark:hover:bg-canvas"
           >
             <span className="truncate">
               {models.length} model{models.length === 1 ? "" : "s"} available
@@ -199,20 +199,20 @@ export function ModelPicker({ baseUrl, apiKey, value, onChange }: ModelPickerPro
           </button>
 
           {open && (
-            <div className="absolute z-50 mt-1 w-full overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-900">
-              <div className="flex items-center gap-2 border-b border-slate-100 px-2.5 dark:border-slate-800">
-                <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <div className="absolute z-50 mt-1 w-full overflow-hidden rounded-md border border-line bg-surface shadow-lg dark:border-line dark:bg-surface">
+              <div className="flex items-center gap-2 border-b border-line px-2.5 dark:border-line">
+                <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
                 <input
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={`Search ${models.length} models…`}
-                  className="h-9 w-full bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400 dark:text-slate-100"
+                  className="h-9 w-full bg-transparent text-sm text-ink outline-none placeholder:text-muted dark:text-muted"
                 />
               </div>
               <ul className="max-h-56 overflow-y-auto p-1">
                 {filtered.length === 0 ? (
-                  <li className="px-2 py-2 text-xs text-slate-400">
+                  <li className="px-2 py-2 text-xs text-muted">
                     No models match &quot;{query}&quot;
                   </li>
                 ) : (
@@ -222,12 +222,12 @@ export function ModelPicker({ baseUrl, apiKey, value, onChange }: ModelPickerPro
                         type="button"
                         onClick={() => selectModel(m)}
                         className={cn(
-                          "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left font-mono text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
-                          m === value && "bg-slate-100 dark:bg-slate-800",
+                          "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left font-mono text-xs text-ink-soft hover:bg-canvas dark:text-muted dark:hover:bg-canvas",
+                          m === value && "bg-canvas",
                         )}
                       >
                         {m === value && (
-                          <Check className="h-3 w-3 shrink-0 text-brand dark:text-brand-light" />
+                          <Check className="h-3 w-3 shrink-0 text-accent" />
                         )}
                         <span className="truncate">{m}</span>
                       </button>

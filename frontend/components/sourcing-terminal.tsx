@@ -51,7 +51,7 @@ export function SourcingTerminal({ jobId }: SourcingTerminalProps) {
 
   if (isLoading || !data) {
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-xs font-mono text-slate-400">
+      <div className="flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-3 text-xs font-mono text-muted">
         <Loader2 className="h-4 w-4 animate-spin" />
         Connecting to sourcing engine…
       </div>
@@ -67,19 +67,19 @@ export function SourcingTerminal({ jobId }: SourcingTerminalProps) {
   const failed = data.status === "FAILED";
 
   return (
-    <div className="overflow-hidden rounded-lg border border-slate-800 bg-[#0B132B] font-mono text-[12px] shadow-card dark:border-slate-700/60">
+    <div className="overflow-hidden rounded-lg border border-line bg-[#0B132B] font-mono text-[12px] shadow-card dark:border-line/60">
       <button
         type="button"
         onClick={() => setCollapsed((v) => !v)}
-        className="flex w-full items-center gap-2 border-b border-slate-800/80 bg-slate-900/60 px-4 py-2 text-left text-slate-300 transition-colors hover:bg-slate-800/60"
+        className="flex w-full items-center gap-2 border-b border-line/80 bg-surface/60 px-4 py-2 text-left text-muted transition-colors hover:bg-canvas/60"
       >
         {collapsed ? (
-          <ChevronRight className="h-4 w-4 text-slate-500" />
+          <ChevronRight className="h-4 w-4 text-ink-soft" />
         ) : (
-          <ChevronDown className="h-4 w-4 text-slate-500" />
+          <ChevronDown className="h-4 w-4 text-ink-soft" />
         )}
         <TerminalSquare className="h-4 w-4 text-cyan-400" />
-        <span className="font-semibold text-slate-200">Sourcing Terminal</span>
+        <span className="font-semibold text-muted">Sourcing Terminal</span>
         <Badge
           tone={
             failed
@@ -100,7 +100,7 @@ export function SourcingTerminal({ jobId }: SourcingTerminalProps) {
                 ? "COMPLETE"
                 : data.status}
         </Badge>
-        <span className="ml-auto font-mono text-slate-400">
+        <span className="ml-auto font-mono text-muted">
           progress: {Math.round(data.progress)}%
         </span>
       </button>
@@ -108,7 +108,7 @@ export function SourcingTerminal({ jobId }: SourcingTerminalProps) {
       {!collapsed && (
         <div className="space-y-3 p-4">
           <div>
-            <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
+            <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
               <span>
                 {failed
                   ? "pipeline failed"
@@ -150,7 +150,7 @@ export function SourcingTerminal({ jobId }: SourcingTerminalProps) {
                   ) : current ? (
                     <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-cyan-400" />
                   ) : (
-                    <span className="w-3.5 shrink-0 text-center text-slate-500">
+                    <span className="w-3.5 shrink-0 text-center text-ink-soft">
                       •
                     </span>
                   )}

@@ -25,13 +25,23 @@ export type OutreachStatus =
 
 export type OutreachChannel = "LINKEDIN" | "EMAIL" | "WHATSAPP";
 
+// Skills come back from the API grouped by category, e.g.
+// { "languages": ["Python"], "frameworks": ["FastAPI"] }. The mock/demo data
+// still uses a flat list, so both shapes are tolerated everywhere skills are
+// read — use flattenSkills() to render and toSkillMap() to edit.
+export type SkillMap = Record<string, string[]>;
+
 export interface Job {
   id: string;
   title: string;
   location_constraints: string | null;
   status: JobStatus;
   progress: number;
-  parsed_skills: string[];
+  // Skills the recruiter actually wrote in the JD.
+  parsed_skills: SkillMap | string[];
+  // Skills Synergy Scout inferred to complete a thin JD (may be absent/empty
+  // for a rich JD). Shown separately and editable on the job page.
+  inferred_skills?: SkillMap | string[] | null;
   generated_xray_queries: string[];
   error_message: string | null;
   created_at: string;
@@ -41,6 +51,24 @@ export interface Job {
 
 export interface JobDetail extends Job {
   raw_text: string;
+}
+
+/** Flatten a category→skills map (or a flat list) into a de-duped skill list. */
+export function flattenSkills(
+  skills: SkillMap | string[] | null | undefined,
+): string[] {
+  if (!skills) return [];
+  const list = Array.isArray(skills) ? skills : Object.values(skills).flat();
+  return Array.from(new Set(list.filter(Boolean)));
+}
+
+/** Coerce either shape into a category→skills map for editing/removal. */
+export function toSkillMap(
+  skills: SkillMap | string[] | null | undefined,
+): SkillMap {
+  if (!skills) return {};
+  if (Array.isArray(skills)) return skills.length ? { skills: [...skills] } : {};
+  return skills;
 }
 
 export interface Candidate {
@@ -55,11 +83,65 @@ export interface Candidate {
   ai_summary: string;
   fit_score: number;
   fit_rationale: string;
+  // A recruiter-ready, JD-aware briefing shown in a collapsible section of the
+  // profile drawer. Null for candidates profiled before it existed or when no
+  // LLM was configured — the UI then falls back to the one-line ai_summary.
+  ai_briefing: AIBriefing | null;
   status: CandidateStatus;
   shortlist_note: string | null;
   raw_data: Record<string, unknown> | null;
+  // A brief, plain-language account of how this profile was sourced (#29/#30).
+  // Null for candidates profiled before the trail existed.
+  sourcing_trail: SourcingTrail | null;
+  // Who to reach out to next: a 0-100 receptiveness score + tier + reason.
+  // Null for candidates profiled before scoring existed.
+  outreach_priority: OutreachPriority | null;
   created_at: string;
   last_active_at?: string;
+}
+
+// Who to reach out to next. A single 0-100 score, a plain-language tier the UI
+// badges, and the one strongest signal (`reason`) that drove it. Derived at
+// profiling time from the explicit open-to-work banner, current-role tenure,
+// the person's own job-change cadence, and employment gaps.
+export type OutreachTier = "reach_now" | "good_time" | "warm" | "long_shot";
+
+export interface OutreachPriority {
+  score: number;
+  tier: OutreachTier;
+  tier_label: string;
+  reason: string;
+  signals: string[];
+  confidence: "high" | "low";
+}
+
+// How one candidate was obtained, in three human-readable lines the profile
+// view shows so the user can see at a glance whether they were found for free
+// or only after paying, how the page was read, and how the email was found.
+export interface SourcingTrail {
+  search: string;
+  fetch: string;
+  contact: string;
+  search_paid: boolean;
+  fetch_source: string | null;
+  contact_method: string | null;
+  contact_verified: boolean;
+}
+
+// One suggested screening question plus what a good answer reveals.
+export interface ScreeningQuestion {
+  question: string;
+  why: string;
+}
+
+// The deeper read a recruiter uses to prepare for a screening call — the role
+// mapped against the candidate. Shown in a collapsible section of the drawer.
+export interface AIBriefing {
+  overview: string;
+  strengths: string[];
+  skills_to_verify: string[];
+  screening_questions: ScreeningQuestion[];
+  gap: string | null;
 }
 
 export interface Contact {
@@ -80,9 +162,22 @@ export interface Contact {
   gravatar_avatar_url: string | null;
 }
 
+export interface CandidateJobLink {
+  job_id: string;
+  job_title: string;
+  stage: PipelineStage;
+  outreach_status: OutreachStatus;
+  outreach_channel: OutreachChannel | null;
+  outreach_message: string | null;
+}
+
 export interface CandidateDetail extends Candidate {
   contacts: Contact[];
   raw_bio: string;
+  // Jobs this candidate is linked to, newest first, so the profile page can
+  // offer "Reach out" scoped to a job (the outreach API is per job+candidate).
+  // Empty for candidates that live only in the talent pool.
+  jobs: CandidateJobLink[];
 }
 
 export interface JobCandidate extends Candidate {
@@ -164,6 +259,21 @@ export interface DashboardAttentionItem {
   tone: "red" | "blue" | "amber" | "green";
 }
 
+export interface DashboardRun {
+  id: string;
+  job_id: string;
+  job_title: string;
+  trigger: string;
+  status: "RUNNING" | "COMPLETE" | "COMPLETE_UNDER_TARGET" | "FAILED";
+  started_at: string | null;
+  finished_at: string | null;
+  queries_issued: number;
+  urls_seen: number;
+  new_candidates: number;
+  internal_pool_hits: number;
+  api_cost_estimate: number;
+}
+
 export interface DashboardOverview {
   generated_at: string;
   totals: {
@@ -173,9 +283,12 @@ export interface DashboardOverview {
     verified_contacts: number;
     active_runs: number;
     jobs: number;
+    sourced_today: number;
+    verified_today: number;
   };
   jobs: DashboardJobRow[];
   attention: DashboardAttentionItem[];
+  runs: DashboardRun[];
 }
 
 // The "Today" worklist — which *person* needs something, in priority order.

@@ -10,10 +10,9 @@ import {
   ChevronDown,
   FolderOpen,
   LayoutDashboard,
-  ListChecks,
   Send,
   Settings,
-  Sparkles,
+  Users,
   Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -25,7 +24,6 @@ interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   match: (p: string) => boolean;
-  badge?: string;
 }
 
 interface NavGroup {
@@ -36,70 +34,28 @@ interface NavGroup {
 const NAV_GROUPS: NavGroup[] = [
   {
     label: "Overview",
-    items: [
-      {
-        href: "/",
-        label: "Dashboard",
-        icon: LayoutDashboard,
-        match: (p) => p === "/",
-      },
-    ],
+    items: [{ href: "/", label: "Dashboard", icon: LayoutDashboard, match: (p) => p === "/" }],
   },
   {
     label: "Sourcing",
     items: [
-      {
-        href: "/jobs",
-        label: "Jobs",
-        icon: Briefcase,
-        match: (p) => p.startsWith("/jobs"),
-      },
-      {
-        href: "/talent-pool",
-        label: "Talent pool",
-        icon: FolderOpen,
-        match: (p) => p.startsWith("/talent-pool"),
-      },
-      {
-        href: "/runs",
-        label: "Sourcing runs",
-        icon: Zap,
-        match: (p) => p.startsWith("/runs"),
-      },
+      { href: "/jobs", label: "Jobs", icon: Briefcase, match: (p) => p.startsWith("/jobs") },
+      { href: "/candidates", label: "Candidates", icon: Users, match: (p) => p.startsWith("/candidates") },
+      { href: "/talent-pool", label: "Talent Pool", icon: FolderOpen, match: (p) => p.startsWith("/talent-pool") },
+      { href: "/runs", label: "Sourcing Runs", icon: Zap, match: (p) => p.startsWith("/runs") },
     ],
   },
   {
-    label: "Outreach",
-    items: [
-      {
-        href: "/outreach",
-        label: "Outreach",
-        icon: Send,
-        match: (p) => p.startsWith("/outreach"),
-      },
-    ],
+    label: "Engage",
+    items: [{ href: "/outreach", label: "Outreach", icon: Send, match: (p) => p.startsWith("/outreach") }],
   },
   {
-    label: "Intelligence",
-    items: [
-      {
-        href: "/reports",
-        label: "Reports",
-        icon: BarChart3,
-        match: (p) => p.startsWith("/reports"),
-      },
-    ],
+    label: "Insights",
+    items: [{ href: "/reports", label: "Reports", icon: BarChart3, match: (p) => p.startsWith("/reports") }],
   },
   {
     label: "System",
-    items: [
-      {
-        href: "/settings",
-        label: "Settings",
-        icon: Settings,
-        match: (p) => p.startsWith("/settings"),
-      },
-    ],
+    items: [{ href: "/settings", label: "Settings", icon: Settings, match: (p) => p.startsWith("/settings") }],
   },
 ];
 
@@ -108,123 +64,96 @@ const ACTIVE = ["QUEUED", "PARSING", "SOURCING"];
 export function Sidebar() {
   const pathname = usePathname();
   const demoMode = useSettingsStore((s) => s.demoMode);
-  const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>({});
 
-  const { data } = useQuery({
-    queryKey: ["jobs"],
-    queryFn: () => fetchJobs(50, 0),
-  });
-
+  const { data } = useQuery({ queryKey: ["jobs"], queryFn: () => fetchJobs(50, 0) });
   const jobs = data?.items ?? [];
   const activeRuns = jobs.filter((j) => ACTIVE.includes(j.status));
-  const topProgress = activeRuns.length
-    ? Math.max(...activeRuns.map((j) => j.progress))
-    : 0;
-
-  const toggleGroup = (label: string) =>
-    setOpenGroups((prev) => ({ ...prev, [label]: !prev[label] }));
+  const topProgress = activeRuns.length ? Math.max(...activeRuns.map((j) => j.progress)) : 0;
 
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-midnight-950">
+    <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-surface">
       {/* Brand */}
-      <div className="flex h-14 shrink-0 items-center gap-2.5 px-5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-brand-light to-midnight-600 text-white shadow-sm">
-          <Sparkles className="h-4 w-4" />
+      <div className="flex h-16 shrink-0 items-center gap-2.5 px-5">
+        <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-accent font-serif text-lg font-semibold text-white shadow-sm">
+          S
         </div>
         <div className="leading-tight">
-          <div className="text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
-            Synergy Scout
-          </div>
-          <div className="text-[10px] font-medium uppercase tracking-widest text-slate-400 dark:text-slate-500">
-            Sourcing OS
-          </div>
+          <div className="font-serif text-[16px] font-semibold tracking-tight text-rail-ink">Synergy Scout</div>
+          <div className="text-[10.5px] font-medium uppercase tracking-[0.14em] text-rail-muted">Sourcing workspace</div>
         </div>
       </div>
 
       {/* Nav */}
-      <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-3">
-        {NAV_GROUPS.map((group) => {
-          const collapsed = openGroups[group.label] === true;
-          return (
-            <div key={group.label}>
-              <button
-                type="button"
-                onClick={() => toggleGroup(group.label)}
-                className="flex w-full items-center justify-between px-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400 transition-colors hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
-              >
-                {group.label}
-                <ChevronDown
-                  className={cn(
-                    "h-3 w-3 transition-transform",
-                    collapsed && "rotate-180",
-                  )}
-                />
-              </button>
-              <div className="mt-1 space-y-0.5">
-                {group.items.map((item) => {
-                  const active = item.match(pathname);
-                  const Icon = item.icon;
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={cn(
-                        "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors",
-                        active
-                          ? "bg-midnight-800 text-white dark:bg-slate-800 dark:text-white"
-                          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100",
-                      )}
-                    >
-                      <Icon className="h-4 w-4" />
-                      <span className="flex-1">{item.label}</span>
-                      {item.href === "/jobs" && jobs.length > 0 && (
-                        <span className="rounded-full bg-slate-200/80 px-1.5 font-mono text-[10px] tabular-nums text-slate-500 dark:bg-slate-700 dark:text-slate-300">
-                          {jobs.length}
-                        </span>
-                      )}
-                    </Link>
-                  );
-                })}
-              </div>
+      <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-2">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.label}>
+            <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-4">
+              {group.label}
             </div>
-          );
-        })}
+            <div className="space-y-0.5">
+              {group.items.map((item) => {
+                const active = item.match(pathname);
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={cn(
+                      "group relative flex items-center gap-3 rounded-[10px] px-3 py-[9px] text-[13px] font-medium transition-all duration-150",
+                      active
+                        ? "bg-accent-soft text-accent"
+                        : "text-ink-2 hover:bg-canvas hover:text-ink",
+                    )}
+                  >
+                    {active && (
+                      <span className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-accent" />
+                    )}
+                    <Icon className={cn("h-[17px] w-[17px] transition-colors", active ? "text-accent" : "text-ink-3 group-hover:text-ink-2")} />
+                    <span className="flex-1">{item.label}</span>
+                    {item.href === "/jobs" && jobs.length > 0 && (
+                      <span
+                        className={cn(
+                          "rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-3 tabular-nums",
+                          active ? "bg-accent-4 text-accent" : "bg-canvas text-ink-3",
+                        )}
+                      >
+                        {jobs.length}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
 
-      {/* Active sourcing runs */}
-      <div className="shrink-0 border-t border-slate-200 p-3 dark:border-slate-800">
-        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900">
+      {/* Active runs footer */}
+      <div className="shrink-0 p-3">
+        <div className="rounded-xl border border-line bg-paper p-3 shadow-card">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-              Active sourcing runs
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-4">
+              Active runs
             </span>
-            <span
-              className={cn(
-                "relative flex h-1.5 w-1.5",
-                activeRuns.length > 0 ? "" : "opacity-0",
-              )}
-            >
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            <span className={cn("relative flex h-2 w-2", activeRuns.length > 0 ? "" : "opacity-0")}>
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-live/60" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-live" />
             </span>
           </div>
-          <div className="mt-1 flex items-center gap-2">
-            <ListChecks className="h-3.5 w-3.5 text-slate-400" />
-            <span className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-white">
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="font-serif text-2xl font-semibold leading-none tabular-nums text-ink">
               {activeRuns.length}
             </span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              runs · {topProgress}%
-            </span>
+            <span className="text-[12px] tabular-nums text-muted">{topProgress}%</span>
           </div>
-          <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+          <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-canvas">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-brand-light to-emerald-500 transition-all duration-500"
+              className="h-full rounded-full bg-accent transition-all duration-500"
               style={{ width: `${topProgress}%` }}
             />
           </div>
-          <div className="mt-1.5 flex items-center gap-1 text-[10px] text-slate-400">
-            <span className="h-1 w-1 rounded-full bg-emerald-500" />
+          <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-muted">
+            <span className={cn("h-1.5 w-1.5 rounded-full", demoMode ? "bg-muted" : "bg-live")} />
             {demoMode ? "Demo data" : "Live backend"}
           </div>
         </div>

@@ -23,7 +23,7 @@ const toneClasses: Record<BadgeTone, string> = {
   red:
     "bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/30",
   purple:
-    "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-500/10 dark:text-purple-400 dark:border-purple-500/30",
+    "bg-accent-soft text-accent border-accent-4",
 };
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {

@@ -18,6 +18,7 @@ from app.models.job_candidate import (
     OUTREACH_STATUSES,
     PIPELINE_STAGES,
 )
+from app.models.sourcing_run import SourcingRun
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -33,6 +34,12 @@ QUEUE_LIMIT = 50
 
 def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _today_start() -> datetime:
+    """Midnight (UTC) today, naive — matches the naive DateTime columns."""
+    now = _now()
+    return now.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 @router.get("/overview")
@@ -134,13 +141,64 @@ async def dashboard_overview(db: AsyncSession = Depends(get_db)) -> dict:
             }
         )
 
+    # Count DISTINCT candidates who have at least one verified email — the exact
+    # same definition the talent-pool "Outreach-Ready" filter uses
+    # (candidates.list_candidates has_verified_email), so the tile number the
+    # user clicks equals the number of people they land on.
     verified_contacts = await db.scalar(
-        select(func.count())
-        .select_from(ContactInfo)
-        .join(CandidateProfile, CandidateProfile.id == ContactInfo.candidate_id)
-        .join(JobCandidate, JobCandidate.candidate_id == CandidateProfile.id)
+        select(func.count(func.distinct(CandidateProfile.id)))
+        .select_from(CandidateProfile)
+        .join(ContactInfo)
         .where(ContactInfo.is_verified.is_(True), ContactInfo.email.is_not(None))
     ) or 0
+
+    # Trend deltas for the metric tiles: what changed since midnight today.
+    today = _today_start()
+    sourced_today = await db.scalar(
+        select(func.count())
+        .select_from(JobCandidate)
+        .where(JobCandidate.created_at >= today)
+    ) or 0
+    verified_today = await db.scalar(
+        select(func.count(func.distinct(ContactInfo.candidate_id)))
+        .select_from(ContactInfo)
+        .where(
+            ContactInfo.is_verified.is_(True),
+            ContactInfo.email.is_not(None),
+            ContactInfo.created_at >= today,
+        )
+    ) or 0
+
+    # Honest run-level feed: real SourcingRun rows, newest first. RUNNING first
+    # so live work is at the top, then the most recent finished runs for context.
+    run_rows = (
+        await db.execute(
+            select(SourcingRun, JobDescription.title)
+            .join(JobDescription, JobDescription.id == SourcingRun.job_id)
+            .order_by(
+                (SourcingRun.status == "RUNNING").desc(),
+                SourcingRun.started_at.desc(),
+            )
+            .limit(8)
+        )
+    ).all()
+    run_feed = [
+        {
+            "id": run.id,
+            "job_id": run.job_id,
+            "job_title": title,
+            "trigger": run.trigger,
+            "status": run.status,
+            "started_at": run.started_at.isoformat() if run.started_at else None,
+            "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+            "queries_issued": run.queries_issued,
+            "urls_seen": run.urls_seen,
+            "new_candidates": run.new_candidates,
+            "internal_pool_hits": run.internal_pool_hits,
+            "api_cost_estimate": run.api_cost_estimate,
+        }
+        for run, title in run_rows
+    ]
 
     return {
         "generated_at": datetime.now(UTC).isoformat(),
@@ -151,9 +209,12 @@ async def dashboard_overview(db: AsyncSession = Depends(get_db)) -> dict:
             "verified_contacts": int(verified_contacts),
             "active_runs": active_runs,
             "jobs": len(jobs),
+            "sourced_today": int(sourced_today),
+            "verified_today": int(verified_today),
         },
         "jobs": job_rows,
         "attention": attention,
+        "runs": run_feed,
     }
 
 

@@ -53,7 +53,7 @@ export function NewJobDialog() {
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-brand dark:text-brand-light" />
+            <Sparkles className="h-4 w-4 text-accent" />
             Create a sourcing job
           </DialogTitle>
           <DialogDescription>
@@ -76,7 +76,7 @@ export function NewJobDialog() {
           }}
         >
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            <label className="text-xs font-medium text-ink-soft">
               Job title
             </label>
             <Input
@@ -87,7 +87,7 @@ export function NewJobDialog() {
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            <label className="text-xs font-medium text-ink-soft">
               Location constraints{" "}
               <span className="font-normal text-amber-600 dark:text-amber-500">
                 (required — country or city)
@@ -98,13 +98,13 @@ export function NewJobDialog() {
               value={location}
               onChange={(e) => setLocation(e.target.value)}
             />
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-muted">
               Candidates are filtered by country at minimum (e.g. Bangalore
               requires India).
             </p>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            <label className="text-xs font-medium text-ink-soft">
               Job description
             </label>
             <Textarea

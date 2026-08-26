@@ -45,16 +45,16 @@ export function StageGate({ funnel, currentTab, onSelectStage }: StageGateProps)
   const total = Math.max(funnel.total, 1);
   const next = nextActionStage(funnel);
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-card dark:border-slate-800 dark:bg-slate-900">
+    <div className="rounded-lg border border-line bg-surface p-4 shadow-card dark:border-line dark:bg-surface">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
+        <span className="text-xs font-medium uppercase tracking-wider text-muted">
           Pipeline · {funnel.total} candidates
         </span>
         {next && (
           <button
             type="button"
             onClick={() => onSelectStage?.(next)}
-            className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline dark:text-brand-light"
+            className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline dark:text-accent"
           >
             Next: {PIPELINE_STAGE_META[next].label}
             <ChevronRight className="h-3 w-3" />
@@ -62,7 +62,7 @@ export function StageGate({ funnel, currentTab, onSelectStage }: StageGateProps)
         )}
       </div>
 
-      <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+      <div className="flex h-2 w-full overflow-hidden rounded-full bg-canvas">
         {PIPELINE_STAGES.map((stage) => {
           const count = funnel.stages[stage] ?? 0;
           if (count === 0) return null;
@@ -90,7 +90,7 @@ export function StageGate({ funnel, currentTab, onSelectStage }: StageGateProps)
               onClick={() => onSelectStage?.(stage)}
               className={cn(
                 "flex items-center gap-1.5 text-[11px] font-medium transition-colors",
-                active ? "text-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200",
+                active ? "text-ink" : "text-ink-soft hover:text-ink dark:text-muted dark:hover:text-muted",
               )}
             >
               <span className={cn("h-1.5 w-1.5 rounded-full", PIPELINE_STAGE_META[stage].dot)} />

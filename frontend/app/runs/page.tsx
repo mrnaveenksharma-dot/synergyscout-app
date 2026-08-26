@@ -41,13 +41,13 @@ export default function RunsPage() {
   const active = runs.filter((r) => r.status === "RUNNING");
 
   return (
-    <div className="mx-auto max-w-5xl px-6 py-8">
+    <div className="mx-auto w-full max-w-[1600px] px-6 py-5">
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">
             Sourcing runs
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-sm text-ink-soft">
             {active.length} running · each run records what it found and what it cost.
           </p>
         </div>
@@ -57,16 +57,16 @@ export default function RunsPage() {
         </Button>
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900">
+      <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-card dark:border-line dark:bg-surface">
         {isLoading && (
-          <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-400">
+          <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted">
             <Loader2 className="h-4 w-4 animate-spin" />
             Loading runs…
           </div>
         )}
         {!isLoading && runs.length === 0 && (
           <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
-            <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+            <p className="text-sm font-medium text-ink-soft">
               No sourcing runs yet
             </p>
             <Button
@@ -81,23 +81,23 @@ export default function RunsPage() {
         {!isLoading && runs.length > 0 && (
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-200 text-left dark:border-slate-800">
-                <th className="px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              <tr className="border-b border-line text-left dark:border-line">
+                <th className="px-5 py-3 text-xs font-semibold uppercase tracking-wider text-muted">
                   Job
                 </th>
-                <th className="px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                <th className="px-5 py-3 text-xs font-semibold uppercase tracking-wider text-muted">
                   Status
                 </th>
-                <th className="hidden px-5 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400 sm:table-cell dark:text-slate-500">
+                <th className="hidden px-5 py-3 text-right text-xs font-semibold uppercase tracking-wider text-muted sm:table-cell dark:text-ink-soft">
                   New
                 </th>
-                <th className="hidden px-5 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400 sm:table-cell dark:text-slate-500">
+                <th className="hidden px-5 py-3 text-right text-xs font-semibold uppercase tracking-wider text-muted sm:table-cell dark:text-ink-soft">
                   From pool
                 </th>
-                <th className="hidden px-5 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400 md:table-cell dark:text-slate-500">
+                <th className="hidden px-5 py-3 text-right text-xs font-semibold uppercase tracking-wider text-muted md:table-cell dark:text-ink-soft">
                   URLs seen
                 </th>
-                <th className="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                <th className="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wider text-muted">
                   Started
                 </th>
               </tr>
@@ -108,32 +108,32 @@ export default function RunsPage() {
                 return (
                   <tr
                     key={run.id}
-                    className="border-b border-slate-100 transition-colors last:border-0 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/40"
+                    className="border-b border-line transition-colors last:border-0 hover:bg-canvas dark:border-line dark:hover:bg-canvas/40"
                   >
                     <td className="px-5 py-3.5">
                       <Link
                         href={`/jobs/${run.job_id}`}
-                        className="font-medium text-slate-900 hover:text-brand dark:text-slate-100 dark:hover:text-brand-light"
+                        className="font-medium text-ink hover:text-accent dark:text-muted dark:hover:text-accent"
                       >
                         {run.job_title}
                       </Link>
-                      <div className="mt-0.5 text-xs text-slate-400">
+                      <div className="mt-0.5 text-xs text-muted">
                         {run.trigger === "SCHEDULED" ? "Scheduled" : "Manual"}
                       </div>
                     </td>
                     <td className="px-5 py-3.5">
                       <Badge tone={meta.tone}>{meta.label}</Badge>
                     </td>
-                    <td className="hidden px-5 py-3.5 text-right font-mono tabular-nums text-slate-700 sm:table-cell dark:text-slate-200">
+                    <td className="hidden px-5 py-3.5 text-right font-mono tabular-nums text-ink-soft sm:table-cell dark:text-muted">
                       {run.new_candidates}
                     </td>
-                    <td className="hidden px-5 py-3.5 text-right font-mono tabular-nums text-slate-500 sm:table-cell dark:text-slate-400">
+                    <td className="hidden px-5 py-3.5 text-right font-mono tabular-nums text-ink-soft sm:table-cell dark:text-muted">
                       {run.internal_pool_hits || "—"}
                     </td>
-                    <td className="hidden px-5 py-3.5 text-right font-mono tabular-nums text-slate-500 md:table-cell dark:text-slate-400">
+                    <td className="hidden px-5 py-3.5 text-right font-mono tabular-nums text-ink-soft md:table-cell dark:text-muted">
                       {run.urls_seen}
                     </td>
-                    <td className="px-5 py-3.5 text-right font-mono text-xs text-slate-400">
+                    <td className="px-5 py-3.5 text-right font-mono text-xs text-muted">
                       {formatWhen(run.started_at)}
                     </td>
                   </tr>

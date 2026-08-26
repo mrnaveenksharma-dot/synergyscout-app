@@ -90,6 +90,41 @@ def linkedin_slug(raw: str | None) -> str | None:
     return match.group(1).lower() if match else None
 
 
+# LinkedIn paths that are content, not people: a post, an article, a job ad, a
+# company or school page, a feed activity. A search engine returns these mixed in
+# with real ``/in/<slug>`` profiles, and without this filter one of them (e.g.
+# "Mrinal K.'s Post", whose "location" was the entire post body) would be
+# ingested as if it were a candidate — polluting the pool and, when the body
+# overran a column, crashing the whole run. Matched on the host being LinkedIn
+# and the first path segment being one of these section prefixes.
+_LINKEDIN_NON_PROFILE_SEGMENTS = frozenset(
+    {"posts", "feed", "pulse", "jobs", "company", "school", "showcase", "learning", "groups", "events"}
+)
+
+
+def is_linkedin_non_profile(raw: str | None) -> bool:
+    """True for a LinkedIn URL that is content (post/job/company), not a person.
+
+    A real candidate lives at ``linkedin.com/in/<slug>``. Anything else on
+    LinkedIn — a post, article, job ad or company page — is not a person and must
+    not enter the candidate pipeline. Non-LinkedIn URLs return False (this is not
+    the place that decides whether an open-web URL is a profile).
+    """
+    canonical = canonical_url(raw)
+    if not canonical:
+        return False
+    parts = urlsplit(canonical)
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    if _LINKEDIN_HOST_RE.match(host):
+        host = "linkedin.com"
+    if host != "linkedin.com":
+        return False
+    segments = [s for s in parts.path.split("/") if s]
+    if not segments:
+        return False
+    return segments[0].lower() in _LINKEDIN_NON_PROFILE_SEGMENTS
+
+
 def github_username(raw: str | None) -> str | None:
     """The username from any GitHub profile URL, lowercased.
 

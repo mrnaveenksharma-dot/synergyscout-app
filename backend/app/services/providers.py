@@ -168,6 +168,13 @@ def _specs() -> list[ProviderSpec]:
 
 
 def _enabled(spec: ProviderSpec) -> bool:
+    # Contact-discovery master switch: when off, the people-data brokers
+    # (PEOPLE), Hunter's email finder (FIND) and the verification chain (VERIFY)
+    # are treated as if they had no key at all, so no email/phone lookup ever
+    # runs. SERP providers (Exa/Serper/BrightData) that power LinkedIn/web
+    # sourcing are unaffected. See settings.contact_discovery_enabled.
+    if spec.kind in {"PEOPLE", "FIND", "VERIFY"} and not settings.contact_discovery_enabled:
+        return False
     keys = {
         "apollo": settings.apollo_api_key,
         "pdl": settings.pdl_api_key,
@@ -656,10 +663,24 @@ async def _verify_billionverify(email: str) -> str | None:
 # --------------------------------------------------------------------------
 
 
-async def serp_search(query: str, *, num: int = 10) -> list[dict[str, Any]]:
-    """X-Ray search via Exa, then Serper, then Bright Data, then a free
-    no-key search engine (DuckDuckGo HTML) so X-ray works with zero
-    configuration — same as opening Google yourself."""
+async def serp_search(
+    query: str, *, num: int = 10, paid: bool = False
+) -> list[dict[str, Any]]:
+    """X-Ray search, free-first.
+
+    The default pass (``paid=False``) uses only the free no-key search engine
+    (Bing HTML) — the same thing a recruiter does by hand, and it costs nothing.
+    This is deliberate: the pipeline searches free first and only escalates to
+    the paid providers when the free pass comes up short (see the discovery
+    escalation gate in ``pipeline._discover_candidates``).
+
+    The escalation pass (``paid=True``) runs the paid SERP providers in priority
+    order — Serper, then Exa, then Bright Data — and still falls back to the free
+    engine if none is configured or every quota is spent, so X-Ray never silently
+    dies for lack of a key.
+    """
+    if not paid:
+        return await _serp_bing(query, num=num)
     for spec in _available("SERP"):
         if _store.remaining(spec) <= 0:
             continue
@@ -673,7 +694,8 @@ async def serp_search(query: str, *, num: int = 10) -> list[dict[str, Any]]:
         if results:
             _store.consume(spec.name)
             return results
-    # No paid SERP configured (or all quotas spent) — free no-key fallback.
+    # Paid escalation requested but no paid SERP configured (or all quotas
+    # spent) — free no-key fallback so the escalation still returns something.
     return await _serp_bing(query, num=num)
 
 

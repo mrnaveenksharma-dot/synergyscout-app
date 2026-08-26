@@ -58,6 +58,7 @@ export const mockJobs: Job[] = [
       "LLM Fine-tuning",
       "MLOps",
     ],
+    inferred_skills: ["CUDA", "Distributed Training"],
     generated_xray_queries: [
       'site:linkedin.com/in "ML Engineer" PyTorch Remote',
       'site:github.com transformers "machine learning"',
@@ -125,6 +126,39 @@ export const mockCandidates: Candidate[] = [
     status: "NEW",
     shortlist_note: null,
     raw_data: { source: "exa_search" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: {
+      overview:
+        "Priya is a Staff Engineer at Exa with 9+ years in Python backend and API platform work, having led teams building high-throughput services. For this role she is a strong core-stack match — the depth is in backend systems rather than the ML side of the brief.",
+      strengths: [
+        "9+ years of Python and FastAPI in production, at senior/staff level",
+        "Led an API platform team — architecture and mentoring, not just coding",
+        "Backend at an AI-search startup, so familiar with LLM-adjacent systems",
+      ],
+      skills_to_verify: [
+        "Hands-on Kubernetes ownership (profile mentions it but doesn't show depth)",
+        "Direct model/ML experience vs. building the platform around it",
+      ],
+      screening_questions: [
+        {
+          question:
+            "Walk me through the highest-throughput service you designed at Exa — what were the bottlenecks and how did you solve them?",
+          why: "Confirms the scale claims are hers and tests real systems depth.",
+        },
+        {
+          question:
+            "How involved were you in the Kubernetes setup — did you own it or work alongside a platform team?",
+          why: "Separates real K8s ownership from adjacent exposure.",
+        },
+        {
+          question:
+            "What's an API design decision you'd make differently in hindsight?",
+          why: "A strong, specific answer signals genuine ownership and judgment.",
+        },
+      ],
+      gap: "Strong backend match, but the profile shows platform work rather than direct ML — worth probing if the role needs hands-on modelling.",
+    },
     created_at: hoursAgo(2),
   },
   {
@@ -144,6 +178,9 @@ export const mockCandidates: Candidate[] = [
     status: "SHORTLISTED",
     shortlist_note: "Strong referral from Amit. Already validated LLM fine-tuning at scale.",
     raw_data: { source: "serper" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(5),
   },
   {
@@ -163,6 +200,9 @@ export const mockCandidates: Candidate[] = [
     status: "NEW",
     shortlist_note: null,
     raw_data: { source: "hunter_pattern" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(8),
   },
   {
@@ -182,6 +222,9 @@ export const mockCandidates: Candidate[] = [
     status: "NEW",
     shortlist_note: null,
     raw_data: { source: "exa_search" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(12),
   },
   {
@@ -201,6 +244,9 @@ export const mockCandidates: Candidate[] = [
     status: "NEW",
     shortlist_note: null,
     raw_data: { source: "serper" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(20),
   },
   {
@@ -220,6 +266,9 @@ export const mockCandidates: Candidate[] = [
     status: "NEW",
     shortlist_note: null,
     raw_data: { source: "github_commit" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(30),
   },
   {
@@ -239,6 +288,9 @@ export const mockCandidates: Candidate[] = [
     status: "REJECTED",
     shortlist_note: null,
     raw_data: { source: "hunter_pattern" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(40),
   },
   {
@@ -258,6 +310,9 @@ export const mockCandidates: Candidate[] = [
     status: "NEW",
     shortlist_note: null,
     raw_data: { source: "exa_search" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(1),
   },
   {
@@ -277,6 +332,9 @@ export const mockCandidates: Candidate[] = [
     status: "NEW",
     shortlist_note: null,
     raw_data: { source: "serper" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(4),
     last_active_at: hoursAgo(2),
   },
@@ -297,6 +355,9 @@ export const mockCandidates: Candidate[] = [
     status: "SHORTLISTED",
     shortlist_note: "Moved fast — strong async communication, references verified.",
     raw_data: { source: "exa_search" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(9),
     last_active_at: hoursAgo(1),
   },
@@ -317,6 +378,9 @@ export const mockCandidates: Candidate[] = [
     status: "NEW",
     shortlist_note: null,
     raw_data: { source: "github_commit" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(11),
     last_active_at: hoursAgo(3),
   },
@@ -337,6 +401,9 @@ export const mockCandidates: Candidate[] = [
     status: "SHORTLISTED",
     shortlist_note: "Offer panel approved budget — strong cultural and technical match.",
     raw_data: { source: "serper" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(14),
     last_active_at: hoursAgo(5),
   },
@@ -357,6 +424,9 @@ export const mockCandidates: Candidate[] = [
     status: "NEW",
     shortlist_note: null,
     raw_data: { source: "github_commit" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(22),
     last_active_at: hoursAgo(8),
   },
@@ -377,6 +447,9 @@ export const mockCandidates: Candidate[] = [
     status: "REJECTED",
     shortlist_note: null,
     raw_data: { source: "hunter_pattern" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(30),
     last_active_at: hoursAgo(12),
   },
@@ -397,6 +470,9 @@ export const mockCandidates: Candidate[] = [
     status: "SHORTLISTED",
     shortlist_note: "Considered for team-lead track.",
     raw_data: { source: "serper" },
+    sourcing_trail: null,
+    outreach_priority: null,
+    ai_briefing: null,
     created_at: hoursAgo(40),
     last_active_at: hoursAgo(10),
   },
@@ -565,6 +641,35 @@ export function mockDashboardOverview(): DashboardOverview {
     (acc, c) => acc + (mockContacts[c.id]?.some((ct) => ct.is_verified && ct.email) ? 1 : 0),
     0,
   );
+  // A small honest run feed for demo mode: one row per non-draft job, RUNNING
+  // first, with plausible aggregate counters.
+  const runs = jobs
+    .filter((j) => j.status !== "DRAFT")
+    .slice(0, 8)
+    .map((j, i) => {
+      const isLive = ["QUEUED", "PARSING", "SOURCING"].includes(j.status);
+      const status = j.status === "FAILED"
+        ? ("FAILED" as const)
+        : isLive
+          ? ("RUNNING" as const)
+          : ("COMPLETE" as const);
+      const found = mockCandidatesForJob(j.id).length;
+      return {
+        id: `run_${j.id}`,
+        job_id: j.id,
+        job_title: j.title,
+        trigger: "MANUAL",
+        status,
+        started_at: new Date(Date.now() - (i + 1) * 3600_000).toISOString(),
+        finished_at: isLive ? null : new Date(Date.now() - i * 3400_000).toISOString(),
+        queries_issued: 6 + i * 2,
+        urls_seen: 40 + i * 11,
+        new_candidates: found,
+        internal_pool_hits: Math.max(0, Math.round(found / 3)),
+        api_cost_estimate: Math.round((found * 0.4 + i) * 10) / 10,
+      };
+    })
+    .sort((a, b) => (b.status === "RUNNING" ? 1 : 0) - (a.status === "RUNNING" ? 1 : 0));
   return {
     generated_at: new Date().toISOString(),
     totals: {
@@ -574,9 +679,12 @@ export function mockDashboardOverview(): DashboardOverview {
       verified_contacts: verified,
       active_runs: jobs.filter((j) => ["QUEUED", "PARSING", "SOURCING"].includes(j.status)).length,
       jobs: jobs.length,
+      sourced_today: Math.min(stages.SOURCED ?? 0, 12),
+      verified_today: Math.min(verified, 5),
     },
     jobs: jobRows,
     attention,
+    runs,
   };
 }
 
@@ -839,6 +947,25 @@ const mockContacts: Record<string, CandidateDetail["contacts"]> = {
 export function buildMockCandidateDetail(
   candidate: Candidate,
 ): CandidateDetail {
+  // Which mock jobs this candidate is linked to, with their per-job outreach
+  // state — so the profile page's "Reach out" panel has a job to draft under.
+  const jobs = mockJobs
+    .filter((j) => (mockJobCandidateIds[j.id] ?? []).includes(candidate.id))
+    .map((j) => {
+      const outreach = mockOutreachState[candidate.id] ?? {
+        status: "NOT_CONTACTED" as OutreachStatus,
+        channel: null,
+        message: null,
+      };
+      return {
+        job_id: j.id,
+        job_title: j.title,
+        stage: mockJobStages[j.id]?.[candidate.id] ?? "SOURCED",
+        outreach_status: outreach.status,
+        outreach_channel: outreach.channel,
+        outreach_message: outreach.message,
+      };
+    });
   return {
     ...candidate,
     contacts: mockContacts[candidate.id] ?? [],
@@ -846,6 +973,7 @@ export function buildMockCandidateDetail(
       `${candidate.full_name} — ${candidate.headline} at ${candidate.current_company ?? "n/a"}. ` +
       `Based in ${candidate.location ?? "n/a"}. ${candidate.ai_summary} ` +
       "Sourced via X-Ray search of public profiles and engineering artifacts.",
+    jobs,
   };
 }
 

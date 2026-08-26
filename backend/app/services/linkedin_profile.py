@@ -40,6 +40,27 @@ CONNECTIONS_RE = re.compile(
     r"([\d,]+)\s+connections\s*[•·,]\s*([\d,]+)\s+followers", re.IGNORECASE
 )
 
+# The explicit "Open to work" signal LinkedIn renders as a green ring around the
+# photo plus an "Open to work" panel under the name. Exa flattens that panel into
+# text; the hashtag form (#OPENTOWORK) is what the photo-ring badge collapses to.
+# We only trust an explicit on-page statement — never infer availability from a
+# gap or a job change — so this pattern is intentionally narrow.
+OPEN_TO_WORK_RE = re.compile(
+    r"#?\s*open\s*to\s*work\b|open to new opportunities", re.IGNORECASE
+)
+
+
+def _detect_open_to_work(text: str) -> bool:
+    """True only when the profile *explicitly* shows the open-to-work signal.
+
+    Matches the green "#OPENTOWORK" photo ring and the "Open to work" panel
+    LinkedIn puts under the name. Deliberately does not fire on prose like
+    "we are open to working with..." — that needs the standalone banner phrase.
+    """
+    if not text:
+        return False
+    return bool(OPEN_TO_WORK_RE.search(text))
+
 
 def _parse_header(text: str) -> dict[str, Any]:
     """Extract name, headline, location and connections from the first lines."""
@@ -306,6 +327,7 @@ def parse_linkedin_markdown(text: str | None) -> dict[str, Any]:
         "location": header.get("location", ""),
         "connections": header.get("connections", 0),
         "followers": header.get("followers", 0),
+        "open_to_work": _detect_open_to_work(text),
         "about": sections.get("About", ""),
         "experience": _parse_experience(sections.get("Experience", "")),
         "education": _parse_education(sections.get("Education", "")),
@@ -316,3 +338,95 @@ def parse_linkedin_markdown(text: str | None) -> dict[str, Any]:
         "certifications": _parse_bullet_list(sections.get("Certifications", "")),
     }
     return profile
+
+
+# ---------------------------------------------------------------------------
+# LLM extraction — parity for non-LinkedIn sources (#31)
+# ---------------------------------------------------------------------------
+
+_EMPTY_PROFILE: dict[str, Any] = {
+    "name": "",
+    "headline": "",
+    "location": "",
+    "about": "",
+    "experience": [],
+    "education": [],
+    "skills": [],
+}
+
+_EXTRACT_SYSTEM = (
+    "You extract a professional profile from raw web-page text (a personal site, "
+    "a GitHub page, a blog, a portfolio). Return ONLY a JSON object with these "
+    "keys: name (string), headline (string, their role/title in one line), "
+    "location (string), about (string, a short summary), skills (array of "
+    "strings), experience (array of objects with keys role, company, "
+    "description), education (array of objects with keys degree, school). "
+    "Use empty string or empty array when the text does not state something — "
+    "never invent an employer, a school, or a skill that is not in the text. "
+    "The text may contain navigation menus and unrelated page chrome; ignore it."
+)
+
+
+def _coerce_profile(data: dict[str, Any] | None) -> dict[str, Any]:
+    """Force the LLM's JSON into the exact shape ``parse_linkedin_markdown``
+    returns, so a profile built from open-web text is indistinguishable in shape
+    from one built from a LinkedIn page (#31). Anything malformed becomes empty
+    rather than raising — a bad extraction must not sink the candidate."""
+    if not isinstance(data, dict):
+        return dict(_EMPTY_PROFILE)
+
+    def _str(v: Any) -> str:
+        return v.strip() if isinstance(v, str) else ""
+
+    def _str_list(v: Any) -> list[str]:
+        if not isinstance(v, list):
+            return []
+        return [s.strip() for s in v if isinstance(s, str) and s.strip()]
+
+    experience: list[dict[str, str]] = []
+    for role in data.get("experience") or []:
+        if isinstance(role, dict):
+            experience.append(
+                {
+                    "role": _str(role.get("role")),
+                    "company": _str(role.get("company")),
+                    "description": _str(role.get("description")),
+                }
+            )
+    education: list[dict[str, str]] = []
+    for edu in data.get("education") or []:
+        if isinstance(edu, dict):
+            education.append(
+                {"degree": _str(edu.get("degree")), "school": _str(edu.get("school"))}
+            )
+    return {
+        "name": _str(data.get("name")),
+        "headline": _str(data.get("headline")),
+        "location": _str(data.get("location")),
+        "about": _str(data.get("about")),
+        "experience": experience,
+        "education": education,
+        "skills": _str_list(data.get("skills")),
+    }
+
+
+async def parse_profile_via_llm(text: str | None) -> dict[str, Any]:
+    """Structured profile from arbitrary web text, via the LLM (#31).
+
+    LinkedIn pages have a fixed markdown shape that ``parse_linkedin_markdown``
+    reads with regex; a personal site or GitHub README does not, so those free
+    sources used to yield a profile with no skills and no experience — an emptier
+    card than a paid LinkedIn hit for the same person. This gives them the same
+    structured fields by asking the configured LLM to read the text.
+
+    Degrades to an empty profile (not an error) when no LLM is configured, so a
+    run with no OpenAI key still works exactly as before.
+    """
+    if not text or not text.strip():
+        return dict(_EMPTY_PROFILE)
+    from app.utils.llm import chat_json
+
+    data = await chat_json(_EXTRACT_SYSTEM, text[:8000])
+    if data is None:
+        return dict(_EMPTY_PROFILE)
+    return _coerce_profile(data)

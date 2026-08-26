@@ -86,7 +86,7 @@ export function SecurityCard() {
       <CardHeader>
         <CardTitle className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-brand dark:text-brand-light" />
+            <KeyRound className="h-4 w-4 text-accent" />
             Password and sign-in
           </span>
           <Badge tone="emerald" className="text-[10px]">
@@ -102,7 +102,7 @@ export function SecurityCard() {
       <CardContent className="space-y-4">
         <form onSubmit={submit} className="space-y-3">
           <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-ink-soft">
               Current password
             </span>
             <Input
@@ -115,7 +115,7 @@ export function SecurityCard() {
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-ink-soft">
                 New password
               </span>
               <Input
@@ -127,7 +127,7 @@ export function SecurityCard() {
               />
             </label>
             <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-ink-soft">
                 Confirm new password
               </span>
               <Input
@@ -139,7 +139,7 @@ export function SecurityCard() {
               />
             </label>
           </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500">
+          <p className="text-[11px] text-muted">
             At least {minLength} characters. There is no reset link — if you lose
             it, the password has to be cleared from the server by hand.
           </p>

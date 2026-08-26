@@ -8,7 +8,6 @@ import {
   Info,
   KeyRound,
   Loader2,
-  Mail,
   PlugZap,
   RefreshCcw,
   Settings2,
@@ -47,33 +46,15 @@ const CONNECTION_ORDER: ProviderName[] = [
   "openai",
   "serper",
   "exa",
-  "hunter",
-  "resend",
-  "apollo",
   "github",
-  "pdl",
-  "coresignal",
-  "zerobounce",
-  "billionverify",
   "brightdata",
-  "quickemailverify",
-  "myemailverifier",
 ];
 
 const API_KEY_FIELDS: { key: keyof ApiKeys; label: string; placeholder: string }[] = [
   { key: "exa", label: "Exa API key", placeholder: "exa_…" },
   { key: "serper", label: "Serper API key", placeholder: "serper_…" },
-  { key: "hunter", label: "Hunter API key", placeholder: "hunter_…" },
-  { key: "resend", label: "Resend API key (sends the outreach email)", placeholder: "re_…" },
   { key: "github", label: "GitHub token", placeholder: "ghp_…" },
   { key: "openai", label: "OpenAI API key", placeholder: "sk-…" },
-  { key: "apollo", label: "Apollo API key", placeholder: "apollo_…" },
-  { key: "pdl", label: "People Data Labs key", placeholder: "pdl_…" },
-  { key: "coresignal", label: "Coresignal API key", placeholder: "coresignal_…" },
-  { key: "quickemailverify", label: "QuickEmailVerify key", placeholder: "qev_…" },
-  { key: "myemailverifier", label: "MyEmailVerifier key", placeholder: "mev_…" },
-  { key: "zerobounce", label: "ZeroBounce key", placeholder: "zerobounce_…" },
-  { key: "billionverify", label: "BillionVerify key", placeholder: "billionverify_…" },
   { key: "brightdata", label: "Bright Data API key", placeholder: "brightdata_…" },
 ];
 
@@ -102,11 +83,6 @@ const SERVICES: { key: keyof ServiceToggles; label: string; description: string 
     key: "camoufox",
     label: "Camoufox browser",
     description: "Headless browser for JS-heavy profile pages and CAPTCHA resistance.",
-  },
-  {
-    key: "emailVerification",
-    label: "Email verification",
-    description: "Verify discovered emails via SMTP / MX checks before surfacing them.",
   },
   {
     key: "premiumFallback",
@@ -214,7 +190,7 @@ export default function SettingsPage() {
     try {
       const values: Record<string, string> = {};
       for (const field of Object.keys(API_KEY_TO_FIELD) as (keyof ApiKeys)[]) {
-        values[API_KEY_TO_FIELD[field]] = apiKeys[field].trim();
+        values[API_KEY_TO_FIELD[field]] = (apiKeys[field] ?? "").trim();
       }
       values.openai_base_url = openaiBaseUrl.trim();
       values.openai_chat_model = openaiChatModel.trim();
@@ -312,7 +288,7 @@ export default function SettingsPage() {
   };
 
   const runKeyTest = async (key: keyof ApiKeys) => {
-    const value = apiKeys[key];
+    const value = apiKeys[key] ?? "";
     if (!value.trim()) {
       setKeyTests((prev) => ({
         ...prev,
@@ -348,13 +324,13 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl px-6 py-8">
+    <div className="mx-auto w-full max-w-[1600px] px-6 py-5">
       <div className="mb-6 flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">
             Settings
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-sm text-ink-soft">
             Configure the backend connection, API keys and sourcing pipeline.
           </p>
         </div>
@@ -391,7 +367,7 @@ export default function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <PlugZap className="h-4 w-4 text-brand dark:text-brand-light" />
+              <PlugZap className="h-4 w-4 text-accent" />
               Connection
             </CardTitle>
             <CardDescription>
@@ -401,7 +377,7 @@ export default function SettingsPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              <label className="text-xs font-medium text-ink-soft">
                 API base URL
               </label>
               <Input
@@ -413,12 +389,12 @@ export default function SettingsPage() {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4 rounded-lg border border-slate-200 px-4 py-3 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-line px-4 py-3 dark:border-line">
               <div>
-                <div className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                <div className="text-sm font-medium text-ink">
                   Demo mode
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
+                <div className="text-xs text-ink-soft">
                   Use bundled sample data instead of the live backend.
                 </div>
               </div>
@@ -463,7 +439,7 @@ export default function SettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-brand dark:text-brand-light" />
+                <CheckCircle2 className="h-4 w-4 text-accent" />
                 Provider status
               </span>
               <Button
@@ -503,17 +479,17 @@ export default function SettingsPage() {
                   return (
                     <div
                       key={name}
-                      className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800"
+                      className="flex items-start justify-between gap-2 rounded-lg border border-line px-3 py-2 dark:border-line"
                       title={check.message}
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${meta.dot}`} />
-                          <span className="truncate text-xs font-medium capitalize text-slate-700 dark:text-slate-300">
+                          <span className="truncate text-xs font-medium capitalize text-ink-soft">
                             {name}
                           </span>
                         </div>
-                        <p className="mt-0.5 truncate text-[11px] text-slate-400 dark:text-slate-500">
+                        <p className="mt-0.5 truncate text-[11px] text-muted">
                           {check.message}
                         </p>
                       </div>
@@ -527,7 +503,7 @@ export default function SettingsPage() {
                 })}
               </div>
             ) : (
-              <div className="flex items-center gap-2 py-4 text-sm text-slate-500 dark:text-slate-400">
+              <div className="flex items-center gap-2 py-4 text-sm text-ink-soft">
                 {connLoading && <Loader2 className="h-4 w-4 animate-spin" />}
                 {connLoading ? "Checking providers…" : "No status yet — click Check all."}
               </div>
@@ -540,7 +516,7 @@ export default function SettingsPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Settings2 className="h-4 w-4 text-brand dark:text-brand-light" />
+                <Settings2 className="h-4 w-4 text-accent" />
                 Resource usage
               </CardTitle>
               <CardDescription>
@@ -551,14 +527,14 @@ export default function SettingsPage() {
             <CardContent className="space-y-4">
               {Object.entries(providerUsage.providers).length === 0 &&
                 providerUsage.usage.items.length === 0 && (
-                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                  <p className="text-sm text-ink-soft">
                     No usage recorded yet — run a sourcing job to start consuming
                     quota.
                   </p>
                 )}
               {Object.entries(providerUsage.providers).map(([category, entries]) => (
                 <div key={category}>
-                  <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                  <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted">
                     {category}
                   </div>
                   <div className="space-y-2">
@@ -567,12 +543,12 @@ export default function SettingsPage() {
                         return (
                           <div
                             key={entry.name}
-                            className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-800"
+                            className="flex items-center justify-between rounded-lg border border-line px-3 py-2 text-xs dark:border-line"
                           >
-                            <span className="font-medium text-slate-500 dark:text-slate-400">
+                            <span className="font-medium text-ink-soft">
                               {entry.name}
                             </span>
-                            <span className="text-slate-400 dark:text-slate-500">
+                            <span className="text-muted">
                               {entry.enabled ? "No quota data" : "Disabled"}
                             </span>
                           </div>
@@ -591,16 +567,16 @@ export default function SettingsPage() {
                       return (
                         <div key={entry.name}>
                           <div className="mb-1 flex items-center justify-between text-xs">
-                            <span className="font-medium text-slate-700 dark:text-slate-300">
+                            <span className="font-medium text-ink-soft">
                               {entry.name}
                             </span>
-                            <span className="text-slate-400 dark:text-slate-500">
+                            <span className="text-muted">
                               {entry.usage.used} / {entry.usage.limit} this{" "}
                               {entry.usage.period}
                               {!entry.enabled && " · disabled"}
                             </span>
                           </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas">
                             <div
                               className={`h-full rounded-full ${tone}`}
                               style={{ width: `${pct}%` }}
@@ -614,19 +590,19 @@ export default function SettingsPage() {
               ))}
               {providerUsage.usage.items.length > 0 && (
                 <div>
-                  <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                  <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted">
                     LLM & search usage
                   </div>
                   <div className="space-y-2">
                     {providerUsage.usage.items.map((item) => (
                       <div
                         key={item.name}
-                        className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-800"
+                        className="flex items-center justify-between rounded-lg border border-line px-3 py-2 text-xs dark:border-line"
                       >
-                        <span className="font-mono text-slate-600 dark:text-slate-400">
+                        <span className="font-mono text-ink-soft">
                           {item.name}
                         </span>
-                        <span className="text-slate-400 dark:text-slate-500">
+                        <span className="text-muted">
                           {item.day_calls} today · {item.month_calls} this month
                           {item.month_tokens > 0 && (
                             <span className="ml-1.5">
@@ -647,7 +623,7 @@ export default function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-brand dark:text-brand-light" />
+              <Sparkles className="h-4 w-4 text-accent" />
               AI / LLM provider
             </CardTitle>
             <CardDescription>
@@ -661,9 +637,9 @@ export default function SettingsPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              <label className="text-xs font-medium text-ink-soft">
                 OpenAI-compatible base URL{" "}
-                <span className="font-normal text-slate-400 dark:text-slate-500">
+                <span className="font-normal text-muted">
                   (optional)
                 </span>
               </label>
@@ -674,16 +650,16 @@ export default function SettingsPage() {
                 className="font-mono text-sm"
                 spellCheck={false}
               />
-              <p className="text-[11px] text-slate-400 dark:text-slate-500">
+              <p className="text-[11px] text-muted">
                 Examples: <span className="font-mono">http://localhost:20128/v1</span>{" "}
                 (OmniRouter) · <span className="font-mono">https://api.groq.com/openai/v1</span>{" "}
                 · <span className="font-mono">https://api.sambanova.ai/v1</span>
               </p>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              <label className="text-xs font-medium text-ink-soft">
                 Chat model{" "}
-                <span className="font-normal text-slate-400 dark:text-slate-500">
+                <span className="font-normal text-muted">
                   (optional)
                 </span>
               </label>
@@ -693,7 +669,7 @@ export default function SettingsPage() {
                 value={openaiChatModel}
                 onChange={setOpenaiChatModel}
               />
-              <p className="text-[11px] text-slate-400 dark:text-slate-500">
+              <p className="text-[11px] text-muted">
                 Type a model name, or click{" "}
                 <span className="font-medium">Fetch models</span> to list every
                 model the endpoint exposes and pick one (with search). Left
@@ -707,7 +683,7 @@ export default function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <KeyRound className="h-4 w-4 text-brand dark:text-brand-light" />
+              <KeyRound className="h-4 w-4 text-accent" />
               API keys
             </CardTitle>
             <CardDescription>
@@ -717,18 +693,18 @@ export default function SettingsPage() {
               <span className="font-medium">Test</span> to validate a key
               against its provider — for OpenAI it also lists the models your key
               can access. Hover the{" "}
-              <Info className="inline h-3 w-3 align-[-2px] text-slate-400" /> icon
+              <Info className="inline h-3 w-3 align-[-2px] text-muted" /> icon
               next to any provider to see what it does, where to get a key and
               how it is billed.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-canvas px-4 py-3 dark:border-line dark:bg-surface">
               <div className="min-w-0">
-                <div className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                <div className="text-sm font-medium text-ink">
                   Save keys to backend
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
+                <div className="text-xs text-ink-soft">
                   Push these keys to the server so the sourcing pipeline uses
                   them on the next run.
                 </div>
@@ -761,7 +737,7 @@ export default function SettingsPage() {
               </p>
             )}
             {API_KEY_FIELDS.map((field) => {
-              const value = apiKeys[field.key];
+              const value = apiKeys[field.key] ?? "";
               const backend = backendSecrets[API_KEY_TO_FIELD[field.key]];
               const configured = value.trim().length > 0 || backend?.set;
               const test = keyTests[field.key];
@@ -769,19 +745,19 @@ export default function SettingsPage() {
               const info = API_KEY_INFO[field.key];
               return (
                 <div key={field.key} className="space-y-1.5">
-                  <label className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <label className="flex items-center gap-2 text-xs font-medium text-ink-soft">
                     {field.label}
                     <span
                       className={
                         configured
                           ? "rounded border border-emerald-200 bg-emerald-50 px-1.5 py-px text-[10px] font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400"
-                          : "rounded border border-slate-200 bg-slate-50 px-1.5 py-px text-[10px] font-medium text-slate-400 dark:border-slate-700 dark:bg-slate-800"
+                          : "rounded border border-line bg-canvas px-1.5 py-px text-[10px] font-medium text-muted dark:border-line dark:bg-canvas"
                       }
                     >
                       {configured ? "configured" : "not set"}                    </span>
                     {info && <InfoTooltip content={info} />}
                     {field.key === "openai" && (
-                      <span className="text-[10px] font-normal italic text-slate-400 dark:text-slate-500">
+                      <span className="text-[10px] font-normal italic text-muted">
                         Test pulls the models your key can access
                       </span>
                     )}
@@ -833,17 +809,17 @@ export default function SettingsPage() {
                           {test.message}
                         </span>
                         {test.credits !== undefined && (
-                          <span className="ml-2 text-slate-500 dark:text-slate-400">
+                          <span className="ml-2 text-ink-soft">
                             · {test.credits} credits remaining
                           </span>
                         )}
                         {test.models && test.models.length > 0 && (
                           <div className="mt-2">
                             <details className="group">
-                              <summary className="cursor-pointer font-medium text-slate-500 underline decoration-dotted hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200">
+                              <summary className="cursor-pointer font-medium text-ink-soft underline decoration-dotted hover:text-ink-soft dark:text-muted dark:hover:text-muted">
                                 {test.models.length} accessible models
                               </summary>
-                              <ul className="mt-1 grid max-h-40 grid-cols-2 gap-x-4 gap-y-0.5 overflow-y-auto font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                              <ul className="mt-1 grid max-h-40 grid-cols-2 gap-x-4 gap-y-0.5 overflow-y-auto font-mono text-[11px] text-ink-soft">
                                 {test.models.map((m) => (
                                   <li key={m}>{m}</li>
                                 ))}
@@ -858,82 +834,22 @@ export default function SettingsPage() {
               );
             })}
 
-            <details className="group rounded-lg border border-blue-200 bg-blue-50/50 px-4 py-3 dark:border-blue-500/30 dark:bg-blue-500/10">
-              <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium text-blue-800 dark:text-blue-300">
+            <details className="group rounded-lg border border-accent-4 bg-accent-soft px-4 py-3">
+              <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium text-accent">
                 <Info className="h-4 w-4 shrink-0" />
-                How provider pooling works
-                <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-blue-600 transition-transform group-open:rotate-180 dark:text-blue-400" />
+                Which providers the pipeline uses
+                <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-accent transition-transform group-open:rotate-180" />
               </summary>
-              <p className="mt-2 text-xs leading-relaxed text-blue-800/80 dark:text-blue-300/80">
-                To maximize your free usage, the pipeline automatically rotates
-                between the free-tier providers — Apollo, PDL, Coresignal and the
-                email verifiers. When one hits its daily limit, the system
-                seamlessly switches to the next available provider. You do not
-                need to manage this manually: configure keys for as many
-                providers as you can and the pipeline handles the failover.
-                Bright Data is only consumed when{" "}
+              <p className="mt-2 text-xs leading-relaxed text-accent/80">
+                Sourcing runs on Serper and Exa (web + LinkedIn discovery),
+                GitHub (engineering candidates) and your OpenAI-compatible LLM
+                (summaries and scoring). Bright Data is only consumed when{" "}
                 <span className="font-medium">Premium fallback</span> is enabled
-                and every free source is exhausted.
+                and every free source is exhausted. Outreach now happens directly
+                on LinkedIn through the browser extension, so no email-finding or
+                verification providers are needed.
               </p>
             </details>
-          </CardContent>
-        </Card>
-
-        {/* Outreach email */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Mail className="h-4 w-4 text-brand dark:text-brand-light" />
-              Outreach email
-            </CardTitle>
-            <CardDescription>
-              Where candidate emails are sent from. Resend needs a domain you own
-              and have verified in its dashboard — it will not send from a
-              personal Gmail address. Add your Resend API key in the card above,
-              then fill in the two addresses here and press{" "}
-              <span className="font-medium">Test</span> next to Resend to check
-              that a verified domain is ready.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Send from
-              </label>
-              <Input
-                value={resendFromEmail}
-                onChange={(e) => setResendFromEmail(e.target.value)}
-                placeholder="Naveen Sharma <naveen@your-domain.com>"
-                className="font-mono text-sm"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                Must be on a domain verified in Resend. A name in front of the
-                address is optional but makes the email look less automated.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Replies go to{" "}
-                <span className="font-normal text-slate-400 dark:text-slate-500">
-                  (optional)
-                </span>
-              </label>
-              <Input
-                value={resendReplyTo}
-                onChange={(e) => setResendReplyTo(e.target.value)}
-                placeholder="you@your-company.com"
-                className="font-mono text-sm"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                Leave empty to receive replies at the send-from address. Set it if
-                you want to send from something like careers@ but read replies in
-                your own inbox.
-              </p>
-            </div>
           </CardContent>
         </Card>
 
@@ -941,13 +857,13 @@ export default function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Settings2 className="h-4 w-4 text-brand dark:text-brand-light" />
+              <Settings2 className="h-4 w-4 text-accent" />
               Pipeline services
             </CardTitle>
             <CardDescription>
               Toggle which sourcing and enrichment services the pipeline uses.
               Hover the{" "}
-              <Info className="inline h-3 w-3 align-[-2px] text-slate-400" />{" "}
+              <Info className="inline h-3 w-3 align-[-2px] text-muted" />{" "}
               icon to see each service&apos;s dependencies and what happens if
               you switch it off.
             </CardDescription>
@@ -960,11 +876,11 @@ export default function SettingsPage() {
               return (
                 <div
                   key={service.key}
-                  className="flex items-center justify-between gap-4 rounded-lg px-2 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                  className="flex items-center justify-between gap-4 rounded-lg px-2 py-3 transition-colors hover:bg-canvas dark:hover:bg-canvas/40"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <div className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                      <div className="text-sm font-medium text-ink">
                         {service.label}
                       </div>
                       {info && <InfoTooltip content={info.content} />}
@@ -975,7 +891,7 @@ export default function SettingsPage() {
                         </Badge>
                       )}
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                    <div className="text-xs text-ink-soft">
                       {service.description}
                     </div>
                   </div>

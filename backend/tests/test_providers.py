@@ -110,7 +110,8 @@ async def test_exa_serp_uses_include_domains(respx_mock):
         )
     )
     results = await providers.serp_search(
-        'x "senior ai engineer" AND (pytorch OR llm) -intern (site:linkedin.com/in/)'
+        'x "senior ai engineer" AND (pytorch OR llm) -intern (site:linkedin.com/in/)',
+        paid=True,
     )
     assert len(results) == 1
     assert results[0]["url"] == "https://linkedin.com/in/janedoe"
@@ -144,7 +145,7 @@ async def test_exa_search_asks_for_the_page_text(respx_mock):
             },
         )
     )
-    await providers.serp_search("python engineer site:linkedin.com/in/")
+    await providers.serp_search("python engineer site:linkedin.com/in/", paid=True)
     sent = json.loads(respx.calls.last.request.content.decode())
     assert sent["contents"]["text"]["maxCharacters"] == providers.EXA_SEARCH_TEXT_CHARS
 
@@ -171,7 +172,7 @@ async def test_exa_search_keeps_the_full_text_beside_the_snippet(respx_mock):
             },
         )
     )
-    results = await providers.serp_search("python site:linkedin.com/in/")
+    results = await providers.serp_search("python site:linkedin.com/in/", paid=True)
     assert len(results[0]["snippet"]) == 300
     assert results[0]["full_text"] == long_text
     assert results[0]["text_source"] == "EXA_SEARCH"
@@ -195,7 +196,7 @@ async def test_a_result_with_no_text_carries_no_full_text_key(respx_mock):
             },
         )
     )
-    results = await providers.serp_search("python site:linkedin.com/in/")
+    results = await providers.serp_search("python site:linkedin.com/in/", paid=True)
     assert "full_text" not in results[0]
 
 

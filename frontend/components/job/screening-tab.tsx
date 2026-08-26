@@ -18,7 +18,7 @@ export function ScreeningTab({ candidates, onPatch }: JobTabProps) {
   const q = search.trim().toLowerCase();
 
   const pool = candidates
-    .filter((c) => c.stage === "SOURCED" || c.stage === "SCREENING")
+    .filter((c) => c.stage === "SCREENING")
     .filter(
       (c) =>
         !q ||
@@ -39,41 +39,41 @@ export function ScreeningTab({ candidates, onPatch }: JobTabProps) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <h2 className="text-sm font-semibold text-ink">
             Screening
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-0.5 text-xs text-ink-soft">
             Review fit, add notes, and move the best candidates to Outreach.
           </p>
         </div>
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter screening…"
-            className="h-9 w-52 rounded-md border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-brand-light focus:outline-none focus:ring-2 focus:ring-brand-light/30 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            className="h-9 w-52 rounded-md border border-line bg-surface pl-8 pr-3 text-xs text-ink placeholder:text-muted focus:border-accent-light focus:outline-none focus:ring-2 focus:ring-accent-light/30 dark:border-line dark:bg-surface dark:text-muted"
           />
         </div>
       </div>
 
       {pool.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-300 py-16 text-center dark:border-slate-700">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800">
-            <SearchX className="h-6 w-6 text-slate-400" />
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line py-16 text-center dark:border-line">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-canvas">
+            <SearchX className="h-6 w-6 text-muted" />
           </div>
           <div>
-            <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+            <p className="text-sm font-medium text-ink">
               Nothing to screen
             </p>
-            <p className="mt-0.5 text-xs text-slate-400">
+            <p className="mt-0.5 text-xs text-muted">
               Move candidates from Sourcing into Screening to start reviewing.
             </p>
           </div>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900">
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-card dark:border-line dark:bg-surface">
+          <ul className="divide-y divide-hairline">
             {pool.map((candidate) => (
               <li key={candidate.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -82,7 +82,7 @@ export function ScreeningTab({ candidates, onPatch }: JobTabProps) {
                   </Avatar>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                      <span className="text-sm font-medium text-ink">
                         {candidate.full_name}
                       </span>
                       <span
@@ -94,15 +94,15 @@ export function ScreeningTab({ candidates, onPatch }: JobTabProps) {
                         {PIPELINE_STAGE_META[candidate.stage].label}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    <p className="mt-0.5 text-xs text-ink-soft">
                       {candidate.headline}
                       {candidate.current_company ? ` · ${candidate.current_company}` : ""}
                     </p>
-                    <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
                       {candidate.fit_rationale || candidate.ai_summary}
                     </p>
                     <div className="mt-2.5 flex items-center gap-2">
-                      <ClipboardList className="h-3.5 w-3.5 text-slate-400" />
+                      <ClipboardList className="h-3.5 w-3.5 text-muted" />
                       <textarea
                         value={notes[candidate.id] ?? candidate.shortlist_note ?? ""}
                         onChange={(e) => {
@@ -111,7 +111,7 @@ export function ScreeningTab({ candidates, onPatch }: JobTabProps) {
                         }}
                         placeholder="Add a screening note…"
                         rows={1}
-                        className="min-w-0 flex-1 resize-none rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 placeholder:text-slate-400 focus:border-brand-light focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        className="min-w-0 flex-1 resize-none rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink-soft placeholder:text-muted focus:border-accent-light focus:bg-surface focus:outline-none dark:border-line dark:bg-surface dark:text-muted"
                       />
                       <Button
                         size="sm"

@@ -38,12 +38,15 @@ async def xray_search(
     *,
     num: int | None = None,
     scope: str = "linkedin",
+    paid: bool = False,
 ) -> list[dict[str, Any]]:
     """Run a single Boolean X-Ray query through the federated SERP layer.
 
-    No key is required: the provider federation tries Exa/Serper/Bright Data
-    when configured and otherwise falls back to a free search engine, exactly
-    like running the same Boolean string in a browser.
+    No key is required: the free pass (``paid=False``, the default) runs the
+    Boolean string through a free search engine, exactly like running it in a
+    browser. The escalation pass (``paid=True``) is used by the pipeline only
+    when the free pass comes up short, and lets the federation reach for the
+    configured paid providers (Serper/Exa/Bright Data).
 
     The ``site:`` operator is placed FIRST, as a prefix — Google/Serper
     honours ``site:linkedin.com/in/ (...)`` but silently drops results when
@@ -55,7 +58,7 @@ async def xray_search(
         full = f"{LINKEDIN_SUFFIX} ({query})"
     else:
         full = f"({OPEN_WEB_SUFFIX}) ({query})"
-    return await serp_search(full, num=num or settings.xray_max_results)
+    return await serp_search(full, num=num or settings.xray_max_results, paid=paid)
 
 
 async def run_xray_queries(
@@ -63,6 +66,7 @@ async def run_xray_queries(
     *,
     scope: str = "linkedin",
     limit: int = 5,
+    paid: bool = False,
 ) -> list[dict[str, Any]]:
     """Run multiple X-Ray queries and deduplicate the URLs.
 
@@ -82,7 +86,7 @@ async def run_xray_queries(
     seen: set[str] = set()
     aggregated: list[dict[str, Any]] = []
     for position, query in enumerate(queries[:limit], start=1):
-        results = await xray_search(query, scope=scope)
+        results = await xray_search(query, scope=scope, paid=paid)
         new = 0
         for result in results:
             canonical = canonical_url(result.get("url"))

@@ -268,23 +268,49 @@ def test_no_two_queries_in_a_tier_are_identical():
     assert len(set(parsed.xray_queries_tier2)) == len(parsed.xray_queries_tier2)
 
 
-def test_the_ask_variants_actually_reach_a_tier():
+def test_the_ask_variants_reach_a_tier_for_a_generic_title():
     """E4. The ask-verb cores were generated last, so with three or more skill
-    groups — most JDs — the structured cores filled all eight slots and the ask
-    variants were computed and thrown away. Now they hold reserved slots."""
-    parsed = jd_parser._heuristic_parse(KOCHI_JD)
+    groups the structured cores filled all eight slots and the ask variants were
+    computed and thrown away. Now they hold reserved slots — but only for a
+    generic title, where the title cannot carry the query on its own. (For a
+    distinctive title the ask variants are actively harmful and are suppressed;
+    see ``test_a_distinctive_title_gets_no_ask_variants``.)"""
+    parsed = ParsedJob(
+        title="Engineer",
+        skills={
+            "backend": ["Python", "FastAPI", "Django"],
+            "data": ["PostgreSQL", "Redis", "Kafka"],
+            "cloud": ["AWS", "Docker", "Kubernetes"],
+        },
+        location_constraints="Kochi",
+        location_strategy=jd_parser._location_strategy("Kochi"),
+    )
+    queries = jd_parser._build_boolean_queries(parsed)
     verbs = jd_parser.ASK_VERBS[:4]
     assert any(
-        any(f'"{verb}"' in query for verb in verbs) for query in parsed.xray_queries
-    ), parsed.xray_queries
+        any(f'"{verb}"' in query for verb in verbs) for query in queries
+    ), queries
+
+
+def test_a_distinctive_title_gets_no_ask_variants():
+    """The junk fix. ``"build" AND "senior backend"`` matches any profile that
+    happens to contain both fragments — no seniority lock, no skill filter, no
+    role noun. For a title that already names the role, the ask variants only
+    add noise, so they are suppressed and every query stays title-scoped."""
+    parsed = jd_parser._heuristic_parse(KOCHI_JD)
+    for query in jd_parser._build_boolean_queries(parsed):
+        assert not any(
+            f'"{verb}"' in query for verb in jd_parser.ASK_VERBS[:4]
+        ), query
+        assert "Backend Engineer" in query, query
 
 
 def test_the_reservation_does_not_leave_slots_empty():
-    """Reserving slots for ask variants must not cost us queries when there are
-    no ask variants to put in them."""
+    """Reserving slots for ask variants must not cost us queries. For a generic
+    title — where the ask variants exist — the builder must still fill all eight
+    Tier-1 slots, with the reserved-but-unused fallback picking up any slack."""
     parsed = ParsedJob(
-        title="Senior Backend Engineer",
-        seniority="Senior",
+        title="Engineer",
         skills={
             "backend": ["Python", "FastAPI", "Django"],
             "data": ["PostgreSQL", "Redis", "Kafka"],

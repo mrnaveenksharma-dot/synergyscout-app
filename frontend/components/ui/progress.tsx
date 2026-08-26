@@ -19,13 +19,13 @@ export const Progress = React.forwardRef<HTMLDivElement, ProgressProps>(
         aria-valuemin={0}
         aria-valuemax={max}
         className={cn(
-          "relative h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800",
+          "relative h-2 w-full overflow-hidden rounded-full bg-canvas dark:bg-canvas",
           className,
         )}
         {...props}
       >
         <div
-          className="h-full rounded-full bg-gradient-to-r from-brand-light to-emerald-500 transition-all duration-500 ease-out dark:from-brand-light dark:to-emerald-400"
+          className="h-full rounded-full bg-gradient-to-r from-accent to-accent transition-all duration-500 ease-out dark:from-accent dark:to-emerald-400"
           style={{ width: `${pct}%` }}
         />
       </div>

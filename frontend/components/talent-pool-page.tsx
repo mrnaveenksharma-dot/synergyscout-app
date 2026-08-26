@@ -2,16 +2,24 @@
 
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, FolderOpen, Plus, RefreshCw, Users } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  ArrowLeft,
+  FolderOpen,
+  MailCheck,
+  Plus,
+  RefreshCw,
+  Users,
+} from "lucide-react";
 import {
   createTalentCard,
+  fetchCandidates,
   fetchCardCandidates,
   fetchTalentCards,
   reclassifyTalentPool,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { pushToast } from "@/stores/toast";
-import { useAppStore } from "@/stores/app";
 import { Card, CardContent } from "./ui/card";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
@@ -29,7 +37,7 @@ const toneMap: Record<string, BadgeTone> = {
 };
 
 const COLOR_CLASSES: Record<string, string> = {
-  purple: "bg-purple-500",
+  purple: "bg-accent",
   red: "bg-red-500",
   blue: "bg-blue-500",
   emerald: "bg-emerald-500",
@@ -37,11 +45,11 @@ const COLOR_CLASSES: Record<string, string> = {
   orange: "bg-orange-500",
   sky: "bg-sky-500",
   teal: "bg-teal-500",
-  slate: "bg-slate-500",
+  slate: "bg-canvas0",
 };
 
 const COLOR_SOFT: Record<string, string> = {
-  purple: "bg-purple-50 text-purple-700 dark:bg-purple-500/10 dark:text-purple-300",
+  purple: "bg-accent-soft text-accent",
   red: "bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300",
   blue: "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300",
   emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
@@ -49,11 +57,14 @@ const COLOR_SOFT: Record<string, string> = {
   orange: "bg-orange-50 text-orange-700 dark:bg-orange-500/10 dark:text-orange-300",
   sky: "bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300",
   teal: "bg-teal-50 text-teal-700 dark:bg-teal-500/10 dark:text-teal-300",
-  slate: "bg-slate-100 text-slate-700 dark:bg-slate-500/10 dark:text-slate-300",
+  slate: "bg-canvas text-ink-soft dark:bg-canvas0/10 dark:text-muted",
 };
 
 export function TalentPoolPage() {
-  const openCandidate = useAppStore((s) => s.openCandidate);
+  const router = useRouter();
+  const openCandidate = (id: string) => router.push(`/candidates/${id}`);
+  const searchParams = useSearchParams();
+  const verifiedOnly = searchParams.get("filter") === "verified";
   const [selectedCard, setSelectedCard] = React.useState<SkillCard | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [name, setName] = React.useState("");
@@ -70,6 +81,12 @@ export function TalentPoolPage() {
     queryKey: ["talent-card-candidates", selectedCard?.id],
     queryFn: () => fetchCardCandidates(selectedCard!.id),
     enabled: Boolean(selectedCard),
+  });
+
+  const { data: verifiedData, isLoading: loadingVerified } = useQuery({
+    queryKey: ["candidates", "verified-email"],
+    queryFn: () => fetchCandidates({ has_verified_email: true, limit: 100 }),
+    enabled: verifiedOnly,
   });
 
   const cards = data?.items ?? [];
@@ -115,6 +132,85 @@ export function TalentPoolPage() {
     }
   };
 
+  if (verifiedOnly) {
+    const items = verifiedData?.items ?? [];
+    return (
+      <div className="mx-auto max-w-7xl px-6 py-8">
+        <a
+          href="/talent-pool"
+          className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-ink-soft transition-colors hover:text-ink dark:text-muted dark:hover:text-muted"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          All cards
+        </a>
+        <div className="mb-6 flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-600 text-white">
+            <MailCheck className="h-4 w-4" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-ink">
+              Outreach-Ready
+            </h1>
+            <p className="mt-1 text-sm text-ink-soft">
+              Candidates with a verified email — ready to contact.{" "}
+              <span className="font-mono text-ink-soft">
+                {verifiedData?.total ?? items.length}
+              </span>{" "}
+              in the pool.
+            </p>
+          </div>
+        </div>
+
+        {loadingVerified ? (
+          <div className="h-40 animate-pulse rounded-md border border-line bg-surface dark:border-line dark:bg-surface" />
+        ) : items.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-line p-10 text-center text-sm text-ink-soft dark:border-line">
+            No candidates with a verified email yet. They appear here once
+            enrichment confirms a working address.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {items.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => openCandidate(c.id)}
+                className="rounded-lg border border-line bg-surface p-4 text-left transition-colors hover:border-line hover:shadow-card dark:border-line dark:bg-surface dark:hover:border-line"
+              >
+                <div className="flex items-start gap-3">
+                  <Avatar className="h-9 w-9">
+                    <AvatarFallback className="bg-canvas text-xs font-medium text-ink-soft dark:bg-canvas dark:text-muted">
+                      {initials(c.full_name)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold text-ink">
+                      {c.full_name}
+                    </div>
+                    <div className="truncate text-xs text-ink-soft">
+                      {c.headline || "—"}
+                    </div>
+                    {c.current_company && (
+                      <div className="mt-0.5 truncate text-xs text-muted">
+                        {c.current_company}
+                      </div>
+                    )}
+                  </div>
+                  <Badge
+                    tone={toneMap[scoreColor(c.fit_score)]}
+                    className="shrink-0 font-mono"
+                  >
+                    {Math.round(c.fit_score)}
+                  </Badge>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (selectedCard) {
     const items = cardCandidates?.items ?? [];
     return (
@@ -122,7 +218,7 @@ export function TalentPoolPage() {
         <button
           type="button"
           onClick={() => setSelectedCard(null)}
-          className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition-colors hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+          className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-ink-soft transition-colors hover:text-ink dark:text-muted dark:hover:text-muted"
         >
           <ArrowLeft className="h-4 w-4" />
           All cards
@@ -137,10 +233,10 @@ export function TalentPoolPage() {
             <FolderOpen className="h-4 w-4" />
           </div>
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            <h1 className="text-2xl font-semibold tracking-tight text-ink">
               {selectedCard.name}
             </h1>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            <p className="mt-1 text-sm text-ink-soft">
               {selectedCard.description ?? "Profiles automatically matched to this card."} ·{" "}
               {items.length} profiles
             </p>
@@ -148,9 +244,9 @@ export function TalentPoolPage() {
         </div>
 
         {loadingCandidates ? (
-          <div className="h-40 animate-pulse rounded-md border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
+          <div className="h-40 animate-pulse rounded-md border border-line bg-surface dark:border-line dark:bg-surface" />
         ) : items.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700">
+          <div className="rounded-lg border border-dashed border-line p-10 text-center text-sm text-ink-soft dark:border-line">
             No profiles in this card yet. They&apos;re added automatically as sourcing runs
             complete.
           </div>
@@ -161,23 +257,23 @@ export function TalentPoolPage() {
                 key={c.id}
                 type="button"
                 onClick={() => openCandidate(c.id)}
-                className="rounded-lg border border-slate-200 bg-white p-4 text-left transition-colors hover:border-slate-300 hover:shadow-card dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
+                className="rounded-lg border border-line bg-surface p-4 text-left transition-colors hover:border-line hover:shadow-card dark:border-line dark:bg-surface dark:hover:border-line"
               >
                 <div className="flex items-start gap-3">
                   <Avatar className="h-9 w-9">
-                    <AvatarFallback className="bg-slate-100 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    <AvatarFallback className="bg-canvas text-xs font-medium text-ink-soft dark:bg-canvas dark:text-muted">
                       {initials(c.full_name)}
                     </AvatarFallback>
                   </Avatar>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <div className="truncate text-sm font-semibold text-ink">
                       {c.full_name}
                     </div>
-                    <div className="truncate text-xs text-slate-500 dark:text-slate-400">
+                    <div className="truncate text-xs text-ink-soft">
                       {c.headline || "—"}
                     </div>
                     {c.current_company && (
-                      <div className="mt-0.5 truncate text-xs text-slate-400 dark:text-slate-500">
+                      <div className="mt-0.5 truncate text-xs text-muted">
                         {c.current_company}
                       </div>
                     )}
@@ -201,16 +297,16 @@ export function TalentPoolPage() {
     <div className="mx-auto max-w-7xl px-6 py-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-midnight-800 text-white dark:bg-slate-800 dark:text-slate-200">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent text-white">
             <FolderOpen className="h-4 w-4" />
           </div>
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            <h1 className="text-2xl font-semibold tracking-tight text-ink">
               Talent Pool
             </h1>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            <p className="mt-1 text-sm text-ink-soft">
               Every sourced profile lives here, auto-sorted into skill cards.{" "}
-              <span className="font-mono text-slate-600 dark:text-slate-300">
+              <span className="font-mono text-ink-soft">
                 {totalPool}
               </span>{" "}
               placements across {cards.length} cards.
@@ -230,7 +326,7 @@ export function TalentPoolPage() {
       </div>
 
       {creating && (
-        <Card className="mb-6 border-brand/30 bg-brand/5 dark:border-brand/40">
+        <Card className="mb-6 border-accent/30 bg-accent/5 dark:border-accent/40">
           <CardContent className="space-y-3 p-5">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input
@@ -267,12 +363,12 @@ export function TalentPoolPage() {
           {Array.from({ length: 6 }).map((_, i) => (
             <div
               key={i}
-              className="h-32 animate-pulse rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+              className="h-32 animate-pulse rounded-lg border border-line bg-surface dark:border-line dark:bg-surface"
             />
           ))}
         </div>
       ) : cards.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700">
+        <div className="rounded-lg border border-dashed border-line p-10 text-center text-sm text-ink-soft dark:border-line">
           No cards yet. Create one above, or run a sourcing job — profiles sort
           themselves into matching cards automatically.
         </div>
@@ -283,7 +379,7 @@ export function TalentPoolPage() {
               key={card.id}
               type="button"
               onClick={() => setSelectedCard(card)}
-              className="group rounded-lg border border-slate-200 bg-white p-5 text-left transition-all hover:border-slate-300 hover:shadow-card dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
+              className="group rounded-lg border border-line bg-surface p-5 text-left transition-all hover:border-line hover:shadow-card dark:border-line dark:bg-surface dark:hover:border-line"
             >
               <div className="flex items-start justify-between">
                 <div
@@ -303,13 +399,13 @@ export function TalentPoolPage() {
                   {card.candidate_count}
                 </Badge>
               </div>
-              <div className="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <div className="mt-3 text-sm font-semibold text-ink">
                 {card.name}
               </div>
-              <p className="mt-1 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 line-clamp-2 text-xs text-ink-soft">
                 {card.description ?? "Profiles automatically matched to this card."}
               </p>
-              <div className="mt-3 flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500">
+              <div className="mt-3 flex items-center gap-1 text-[11px] text-muted">
                 <Users className="h-3 w-3" />
                 {card.candidate_count === 1 ? "1 profile" : `${card.candidate_count} profiles`}
               </div>

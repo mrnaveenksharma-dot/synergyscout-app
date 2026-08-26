@@ -865,9 +865,33 @@ Updated as work lands. Each line names the commit so the code is findable.
   overdue followups appear but future ones don't, empty queue). 536 tests, ruff
   clean, pyright clean, `tsc --noEmit` clean.
 
----
+- [x] **Free-first self-reliance — free-first search, escalation gate, sourcing
+  trail, uniform profiles.** The tool now looks for people with free sources
+  first and only spends money on the shortfall.
+  *Free-first ordering (#27/#28).* `xray.xray_search` / `run_xray_queries` thread
+  a `paid` flag down to `providers.serp_search`, which uses free Bing when
+  `paid=False` and the paid federation loop only when `paid=True`. The pipeline
+  runs the whole free pass first, scores the candidates, and escalates to paid
+  **only for the gap** — when fewer than the target 20 candidates clear fit ≥ 55
+  (`linkedin_min_target=20`, `internal_pool_min_fit=55.0`). A free run that
+  already yields 20 good people never touches a paid provider.
+  *Uniform profiles regardless of source (#31).* `normalizer.normalize_candidate`
+  parses LinkedIn markdown for LinkedIn-sourced records and accepts an equivalent
+  `structured_profile` (built upstream by an LLM extraction) for open-web / GitHub
+  records, so a free profile carries the same name / headline / company / skills /
+  experience shape as a paid LinkedIn one — a free result no longer looks empty
+  next to a paid one. Pinned by a parity test that asserts a free CRAWL4AI profile
+  matches a paid LinkedIn profile field-for-field and is genuinely non-empty.
+  *Per-candidate sourcing trail (#29/#30).* Each stored candidate carries a brief,
+  plain-language `sourcing_trail` (`search` / `fetch` / `contact` lines plus the
+  underlying `search_paid` / `fetch_source` / `contact_method` / `contact_verified`
+  facts), built entirely from data the pipeline already has and stored on
+  `CandidateProfile.raw_data` (no migration). `CandidateRead` lifts it into a typed
+  pydantic field defensively; the candidate drawer shows a "How we found them"
+  section with the three lines. So against each profile the user can see briefly
+  what was involved in getting it. 547 backend tests (incl. 7 sourcing-trail + 4
+  profile-parity tests), ruff clean, pyright clean, `tsc --noEmit` clean.
 
-## Explicitly out of scope
 
 Parked at the user's request. Do not raise, do not implement, do not add to
 any future plan unless the user reopens it:

@@ -15,6 +15,7 @@ import {
 import { fetchDashboardQueue } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { SyncRepliesButton } from "@/components/outreach/sync-replies";
 import type { QueueFollowup, QueueReply } from "@/lib/types";
 
 function initials(name: string): string {
@@ -54,7 +55,7 @@ function Row({
   return (
     <Link
       href={`/jobs/${jobId}?tab=outreach`}
-      className="group flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-3.5 shadow-card transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+      className="group flex items-center gap-3 rounded-lg border border-line bg-surface p-3.5 shadow-card transition-shadow hover:shadow-md dark:border-line dark:bg-surface"
     >
       <span
         className={cn(
@@ -65,13 +66,13 @@ function Row({
         {initials(name)}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{name}</p>
-        <p className="truncate text-xs text-slate-500 dark:text-slate-400">{headline}</p>
+        <p className="truncate text-sm font-medium text-ink">{name}</p>
+        <p className="truncate text-xs text-ink-soft">{headline}</p>
       </div>
       <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium", badgeTone)}>
         {badge}
       </span>
-      <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-brand dark:text-slate-600 dark:group-hover:text-brand-light" />
+      <ArrowUpRight className="h-4 w-4 shrink-0 text-muted transition-colors group-hover:text-accent dark:text-ink-soft dark:group-hover:text-accent" />
     </Link>
   );
 }
@@ -88,13 +89,13 @@ export default function OutreachPage() {
   const total = replies.length + followups.length;
 
   return (
-    <div className="mx-auto max-w-4xl px-6 py-8">
+    <div className="mx-auto w-full max-w-[1600px] px-6 py-5">
       <div className="mb-6 flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">
             Outreach
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-sm text-ink-soft">
             Live conversations across every job — replies to answer and follow-ups due.
           </p>
         </div>
@@ -104,20 +105,39 @@ export default function OutreachPage() {
         </Button>
       </div>
 
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-card">
+        <div className="flex items-start gap-2.5">
+          <MessageSquareText className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+          <div>
+            <p className="text-[13px] font-semibold text-ink">Sync replies from LinkedIn</p>
+            <p className="mt-0.5 max-w-md text-[12px] text-ink-soft">
+              Open your LinkedIn messages tab, then sync. The extension reads only
+              what&apos;s on screen — you review and pick which replies to import.
+              Nothing runs in the background.
+            </p>
+          </div>
+        </div>
+        <SyncRepliesButton
+          replies={replies}
+          followups={followups}
+          onApplied={() => refetch()}
+        />
+      </div>
+
       {isLoading && (
-        <div className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white py-16 text-sm text-slate-400 shadow-card dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center justify-center gap-2 rounded-lg border border-line bg-surface py-16 text-sm text-muted shadow-card dark:border-line dark:bg-surface">
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading…
         </div>
       )}
 
       {queue && total === 0 && (
-        <div className="flex flex-col items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-16 text-center shadow-card dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-col items-center gap-2 rounded-lg border border-line bg-surface px-4 py-16 text-center shadow-card dark:border-line dark:bg-surface">
           <CheckCircle2 className="h-8 w-8 text-emerald-500" />
-          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+          <p className="text-sm font-medium text-ink">
             Nothing in flight
           </p>
-          <p className="max-w-sm text-xs text-slate-400">
+          <p className="max-w-sm text-xs text-muted">
             No replies waiting and no follow-ups due. Send outreach from a job&apos;s
             Outreach tab and it&apos;ll show up here.
           </p>
@@ -131,15 +151,15 @@ export default function OutreachPage() {
       )}
 
       {queue && total > 0 && (
-        <div className="space-y-8">
+        <div className="space-y-6">
           {replies.length > 0 && (
             <section>
               <div className="mb-3 flex items-center gap-2">
                 <MessageSquareText className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <h2 className="text-sm font-semibold text-ink">
                   Replies to answer
                 </h2>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+                <span className="rounded-full bg-canvas px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-ink-soft dark:bg-canvas dark:text-muted">
                   {replies.length}
                 </span>
               </div>
@@ -163,10 +183,10 @@ export default function OutreachPage() {
             <section>
               <div className="mb-3 flex items-center gap-2">
                 <Clock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <h2 className="text-sm font-semibold text-ink">
                   Follow-ups due
                 </h2>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+                <span className="rounded-full bg-canvas px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-ink-soft dark:bg-canvas dark:text-muted">
                   {followups.length}
                 </span>
               </div>

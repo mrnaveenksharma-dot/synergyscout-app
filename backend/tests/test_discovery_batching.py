@@ -107,14 +107,14 @@ async def test_discovery_runs_every_people_query(db_session, parsed, monkeypatch
         asked.append(keywords)
         return []
 
-    async def no_xray(queries, *, scope="linkedin", limit=5):
+    async def no_xray(queries, *, scope="linkedin", limit=5, paid=False):
         return []
 
     monkeypatch.setattr(pipeline_module, "people_search", fake_people_search)
     monkeypatch.setattr(pipeline_module.xray, "run_xray_queries", no_xray)
     monkeypatch.setattr(pipeline_module.github_source, "build_github_queries", lambda *a: [])
 
-    await Pipeline(db_session)._discover_candidates(parsed)
+    await Pipeline(db_session)._discover_candidates(parsed, paid=True)
 
     assert len(asked) == 2, "one request per skill cluster"
 
@@ -128,14 +128,14 @@ async def test_the_same_person_from_two_queries_is_one_record(
     async def fake_people_search(keywords, *, location=None, limit=10):
         return [{"full_name": "Jane Doe", "linkedin_url": "https://linkedin.com/in/jane-doe/"}]
 
-    async def no_xray(queries, *, scope="linkedin", limit=5):
+    async def no_xray(queries, *, scope="linkedin", limit=5, paid=False):
         return []
 
     monkeypatch.setattr(pipeline_module, "people_search", fake_people_search)
     monkeypatch.setattr(pipeline_module.xray, "run_xray_queries", no_xray)
     monkeypatch.setattr(pipeline_module.github_source, "build_github_queries", lambda *a: [])
 
-    records = await Pipeline(db_session)._discover_candidates(parsed)
+    records = await Pipeline(db_session)._discover_candidates(parsed, paid=True)
 
     assert len(records) == 1
 
@@ -150,7 +150,7 @@ async def test_the_people_limit_is_still_respected(db_session, parsed, monkeypat
             for i in range(50)
         ]
 
-    async def no_xray(queries, *, scope="linkedin", limit=5):
+    async def no_xray(queries, *, scope="linkedin", limit=5, paid=False):
         return []
 
     monkeypatch.setattr(pipeline_module, "people_search", fake_people_search)
@@ -158,7 +158,7 @@ async def test_the_people_limit_is_still_respected(db_session, parsed, monkeypat
     monkeypatch.setattr(pipeline_module.github_source, "build_github_queries", lambda *a: [])
     monkeypatch.setattr(pipeline_module.settings, "people_max_results", 25)
 
-    records = await Pipeline(db_session)._discover_candidates(parsed)
+    records = await Pipeline(db_session)._discover_candidates(parsed, paid=True)
 
     assert len(records) == 25
 
@@ -178,7 +178,7 @@ async def test_one_failing_query_does_not_lose_the_others(
             raise RuntimeError("provider 500")
         return [{"full_name": "Jane", "linkedin_url": "https://linkedin.com/in/jane"}]
 
-    async def no_xray(queries, *, scope="linkedin", limit=5):
+    async def no_xray(queries, *, scope="linkedin", limit=5, paid=False):
         return []
 
     monkeypatch.setattr(pipeline_module, "people_search", flaky)
@@ -186,7 +186,7 @@ async def test_one_failing_query_does_not_lose_the_others(
     monkeypatch.setattr(pipeline_module.github_source, "build_github_queries", lambda *a: [])
     caplog.set_level("WARNING", logger="app.services.pipeline")
 
-    records = await Pipeline(db_session)._discover_candidates(parsed)
+    records = await Pipeline(db_session)._discover_candidates(parsed, paid=True)
 
     assert len(records) == 1
     assert "people-provider sourcing failed" in caplog.text

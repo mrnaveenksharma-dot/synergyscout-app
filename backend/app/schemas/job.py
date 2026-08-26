@@ -19,6 +19,7 @@ class JobRead(BaseModel):
     status: str
     progress: int
     parsed_skills: dict[str, Any] | None = None
+    inferred_skills: dict[str, Any] | None = None
     generated_xray_queries: list[str] | None = None
     boolean_buckets: dict[str, Any] | None = None
     error_message: str | None = None
@@ -32,6 +33,17 @@ class JobList(BaseModel):
 
 class JobDetail(JobRead):
     raw_text: str
+
+
+class JobSkillsUpdate(BaseModel):
+    """Replace the AI-inferred skills for a job and rebuild its Boolean search.
+
+    Used by the job page when the recruiter removes a skill the AI guessed wrong.
+    Same ``{category: [skills]}`` shape as ``parsed_skills``; the stated skills
+    are never touched.
+    """
+
+    inferred_skills: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class JobCandidateStagePatch(BaseModel):

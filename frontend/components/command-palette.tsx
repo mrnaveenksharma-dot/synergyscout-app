@@ -31,7 +31,6 @@ export function CommandPalette() {
   const setOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const toggleTheme = useAppStore((s) => s.toggleTheme);
   const theme = useAppStore((s) => s.theme);
-  const openCandidate = useAppStore((s) => s.openCandidate);
   const setNewJobDialogOpen = useAppStore((s) => s.setNewJobDialogOpen);
 
   const [search, setSearch] = React.useState("");
@@ -82,7 +81,7 @@ export function CommandPalette() {
       <div className="w-full max-w-lg" onClick={(e) => e.stopPropagation()}>
         <Command label="Command palette" shouldFilter={false}>
           <div cmdk-input-wrapper="">
-            <span className="text-slate-400">
+            <span className="text-muted">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="11" cy="11" r="8" />
                 <path d="m21 21-4.3-4.3" />
@@ -106,24 +105,24 @@ export function CommandPalette() {
                   setOpen(false);
                 }}
               >
-                <Plus className="h-4 w-4 text-slate-400" />
+                <Plus className="h-4 w-4 text-muted" />
                 Create new job
-                <span className="ml-auto text-xs text-slate-400">⌘N</span>
+                <span className="ml-auto text-xs text-muted">⌘N</span>
               </Command.Item>
               <Command.Item onSelect={() => toggleTheme()}>
                 {theme === "dark" ? (
-                  <Sun className="h-4 w-4 text-slate-400" />
+                  <Sun className="h-4 w-4 text-muted" />
                 ) : (
-                  <Moon className="h-4 w-4 text-slate-400" />
+                  <Moon className="h-4 w-4 text-muted" />
                 )}
                 Toggle dark mode
               </Command.Item>
               <Command.Item onSelect={() => goTo("/jobs")}>
-                <Briefcase className="h-4 w-4 text-slate-400" />
+                <Briefcase className="h-4 w-4 text-muted" />
                 Browse jobs
               </Command.Item>
               <Command.Item onSelect={() => goTo("/settings")}>
-                <Settings className="h-4 w-4 text-slate-400" />
+                <Settings className="h-4 w-4 text-muted" />
                 Settings
               </Command.Item>
             </Command.Group>
@@ -134,14 +133,14 @@ export function CommandPalette() {
                   key={candidate.id}
                   value={`candidate ${candidate.full_name} ${candidate.headline} ${candidate.current_company ?? ""}`}
                   onSelect={() => {
-                    openCandidate(candidate.id);
+                    router.push(`/candidates/${candidate.id}`);
                     setOpen(false);
                   }}
                 >
-                  <User className="h-4 w-4 text-slate-400" />
+                  <User className="h-4 w-4 text-muted" />
                   <div className="min-w-0 flex-1">
                     <span className="block truncate">{candidate.full_name}</span>
-                    <span className="block truncate text-xs text-slate-400">
+                    <span className="block truncate text-xs text-muted">
                       {candidate.headline}
                       {candidate.current_company
                         ? ` · ${candidate.current_company}`
@@ -165,9 +164,9 @@ export function CommandPalette() {
                   value={`job ${job.title}`}
                   onSelect={() => goTo(`/jobs/${job.id}`)}
                 >
-                  <Briefcase className="h-4 w-4 text-slate-400" />
+                  <Briefcase className="h-4 w-4 text-muted" />
                   <span className="min-w-0 flex-1 truncate">{job.title}</span>
-                  <span className="font-mono text-xs text-slate-400">
+                  <span className="font-mono text-xs text-muted">
                     {job.status}
                   </span>
                 </Command.Item>

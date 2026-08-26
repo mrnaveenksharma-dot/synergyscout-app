@@ -62,9 +62,17 @@ export interface AppSettings {
   services: ServiceToggles;
 }
 
+// When the site is built for a host with no backend (e.g. the public Vercel
+// preview), NEXT_PUBLIC_DEMO_MODE=true makes demo mode the default so the app
+// runs entirely on sample data and never shows the sign-in wall. Locally the
+// var is unset, so this stays false and the app talks to the real backend.
+const DEMO_MODE_DEFAULT =
+  process.env.NEXT_PUBLIC_DEMO_MODE === "true" ||
+  process.env.NEXT_PUBLIC_DEMO_MODE === "1";
+
 const DEFAULT_SETTINGS: AppSettings = {
   apiBaseUrl: "http://localhost:8000/api/v1",
-  demoMode: false,
+  demoMode: DEMO_MODE_DEFAULT,
   openaiBaseUrl: "",
   openaiChatModel: "",
   resendFromEmail: "",
@@ -128,7 +136,22 @@ export const useSettingsStore = create<SettingsState>()(
         })),
       resetSettings: () => set({ ...DEFAULT_SETTINGS }),
     }),
-    { name: "synergyscout:settings" },
+    {
+      name: "synergyscout:settings",
+      // Deep-merge persisted state onto defaults so newly added keys (e.g. a
+      // new provider) are never `undefined` for users whose browser saved an
+      // older shape. The default shallow merge would replace apiKeys/services
+      // wholesale, dropping any keys added since that browser last saved.
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<AppSettings>;
+        return {
+          ...current,
+          ...saved,
+          apiKeys: { ...current.apiKeys, ...(saved.apiKeys ?? {}) },
+          services: { ...current.services, ...(saved.services ?? {}) },
+        };
+      },
+    },
   ),
 );
 

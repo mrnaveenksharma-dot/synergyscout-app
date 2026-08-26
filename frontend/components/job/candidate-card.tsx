@@ -32,7 +32,7 @@ function channelChips(c: JobCandidate) {
       <span
         key="pool"
         title="Recycled from your talent pool — found on an earlier run, no new search cost"
-        className="inline-flex items-center gap-1 rounded border border-violet-200 bg-violet-50 px-1 py-px text-[10px] font-medium text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-400"
+        className="inline-flex items-center gap-1 rounded border border-accent-4 bg-accent-soft px-1 py-px text-[10px] font-medium text-accent"
       >
         <RefreshCw className="h-2.5 w-2.5" /> From pool
       </span>,
@@ -71,7 +71,7 @@ function channelChips(c: JobCandidate) {
     chips.push(
       <span
         key="phone"
-        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1 py-px text-[10px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+        className="inline-flex items-center gap-1 rounded border border-line bg-canvas px-1 py-px text-[10px] font-medium text-ink-soft dark:border-line dark:bg-canvas dark:text-muted"
       >
         <Phone className="h-2.5 w-2.5" /> Phone
       </span>,
@@ -88,7 +88,7 @@ export function JobCandidateCard({
 }: JobCandidateCardProps) {
   const meta = PIPELINE_STAGE_META[candidate.stage];
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-3.5 shadow-card transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
+    <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-3.5 shadow-card transition-shadow hover:shadow-md dark:border-line dark:bg-surface">
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-3">
           <Avatar className="h-9 w-9">
@@ -99,7 +99,7 @@ export function JobCandidateCard({
               <button
                 type="button"
                 onClick={() => onOpen?.(candidate)}
-                className="truncate text-sm font-medium text-slate-900 hover:text-brand dark:text-slate-100 dark:hover:text-brand-light"
+                className="truncate text-sm font-medium text-ink hover:text-accent dark:text-muted dark:hover:text-accent"
               >
                 {candidate.full_name}
               </button>
@@ -109,13 +109,13 @@ export function JobCandidateCard({
                   target="_blank"
                   rel="noreferrer"
                   onClick={(e) => e.stopPropagation()}
-                  className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400"
+                  className="text-muted hover:text-blue-600 dark:hover:text-blue-400"
                 >
                   <ExternalLink className="h-3 w-3" />
                 </a>
               )}
             </div>
-            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+            <p className="truncate text-xs text-ink-soft">
               {candidate.headline}
               {candidate.current_company ? ` · ${candidate.current_company}` : ""}
             </p>
@@ -128,7 +128,7 @@ export function JobCandidateCard({
               ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400"
               : candidate.fit_score >= 60
                 ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400"
-                : "border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400",
+                : "border-line bg-canvas text-ink-soft dark:border-line dark:bg-canvas dark:text-muted",
           )}
         >
           {candidate.fit_score}
@@ -136,7 +136,7 @@ export function JobCandidateCard({
       </div>
 
       {candidate.ai_summary && (
-        <p className="line-clamp-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+        <p className="line-clamp-2 text-xs leading-relaxed text-ink-soft">
           {candidate.ai_summary}
         </p>
       )}

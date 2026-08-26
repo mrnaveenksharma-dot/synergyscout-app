@@ -249,6 +249,32 @@ def test_a_generic_title_with_no_skills_at_all_still_returns_queries():
     assert all(count_query_words(q) <= jd_parser.QUERY_BODY_BUDGET for q in queries)
 
 
+def test_a_distinctive_title_stays_seniority_and_title_locked():
+    """The junk fix. Before, a distinctive title like "Senior Machine Learning
+    Engineer" still produced title-less recall queries (bare "Senior AND
+    <skills>" and skills-only-plus-location), which matched adjacent-role and
+    mid-level profiles — ~60% of the sourced pool was junk. Now every query for
+    a distinctive title carries the title OR-group, and no ask-verb variants
+    ("build" AND "senior machine learning") are emitted."""
+    parsed = ParsedJob(
+        title="Senior Machine Learning Engineer",
+        seniority="Senior",
+        skills={
+            "frameworks": ["PyTorch", "TensorFlow"],
+            "genai": ["LLM", "RAG", "LangChain"],
+            "cloud": ["AWS", "GCP"],
+        },
+        location_constraints="Bangalore",
+        location_strategy=jd_parser._location_strategy("Bangalore"),
+        exclusions=["intern", "student"],
+    )
+    queries = jd_parser._build_boolean_queries(parsed)
+    assert queries
+    for q in [*queries, *parsed.xray_queries_tier2]:
+        assert "Machine Learning Engineer" in q, q  # title never dropped
+        assert '"build"' not in q and '"design"' not in q, q  # no ask-verb junk
+
+
 def test_the_heuristic_parser_survives_a_generic_jd_end_to_end():
     jd = "Engineer wanted. Python, FastAPI, Docker, AWS. Bangalore. 4 years."
     parsed = jd_parser._heuristic_parse(jd)
@@ -264,8 +290,14 @@ def test_the_heuristic_parser_survives_a_generic_jd_end_to_end():
 
 
 @pytest.mark.asyncio
-async def test_llm_supplied_queries_are_trimmed_to_the_budget(monkeypatch):
-    """The model does not count words, and its queries were used verbatim."""
+async def test_llm_supplied_queries_are_not_served_verbatim(monkeypatch):
+    """The model's hand-written Boolean strings are the source of the sourcing
+    junk: query to query the LLM drops the seniority lock ("Machine Learning
+    Engineer" with no "Senior"), omits the location bucket, and forgets the
+    -intitle:"jobs" guard. So the parser now uses the LLM only for the *fields*
+    and always assembles the queries with the deterministic builder, which is
+    seniority-locked, location-cascaded and budget-fitted. This pins that the
+    model's raw ``boolean_queries`` never reach Google unchanged."""
     overlong = (
         '("Senior Machine Learning Engineer" OR "Senior ML Engineer" OR '
         '"Senior AI Engineer" OR "Senior Artificial Intelligence Engineer") '
@@ -291,15 +323,20 @@ async def test_llm_supplied_queries_are_trimmed_to_the_budget(monkeypatch):
     monkeypatch.setattr(jd_parser, "chat_json", fake_chat_json)
     parsed = await jd_parser.parse_job_description("Senior ML Engineer, Bangalore")
     assert parsed.xray_queries
+    # The LLM's verbatim string is not one of the served queries.
+    assert overlong not in parsed.xray_queries
     for query in parsed.xray_queries:
         assert count_query_words(query) <= jd_parser.QUERY_BODY_BUDGET, query
+        # Every builder query keeps the location bucket and the job-board guard.
+        assert "Bangalore" in query or "Bengaluru" in query, query
+        assert '-intitle:"jobs"' in query, query
 
 
 @pytest.mark.asyncio
-async def test_the_llm_path_still_gets_a_tier_2_cascade(monkeypatch):
-    """The LLM never returns Tier-2 queries. Taking its Tier-1 list and stopping
-    there left the fallback empty, so a thin Tier-1 run had nothing to fall back
-    to — the silent-exclusion bug the cascade was built to fix."""
+async def test_the_llm_path_uses_the_builder_and_gets_a_tier_2_cascade(monkeypatch):
+    """The builder owns query assembly on the LLM path too. It supplies both a
+    seniority/location-aware Tier-1 and the Tier-2 catch-all the LLM never
+    returns, so a thin Tier-1 run always has a fallback."""
 
     async def fake_chat_json(*_args, **_kwargs):
         return {
@@ -313,7 +350,10 @@ async def test_the_llm_path_still_gets_a_tier_2_cascade(monkeypatch):
 
     monkeypatch.setattr(jd_parser, "chat_json", fake_chat_json)
     parsed = await jd_parser.parse_job_description("Backend Engineer, Bangalore")
-    assert parsed.xray_queries == ['"Backend Engineer" AND Python AND Bangalore']
+    # Not the LLM's verbatim string — the builder's assembled queries.
+    assert parsed.xray_queries
+    assert parsed.xray_queries != ['"Backend Engineer" AND Python AND Bangalore']
+    assert all("Backend Engineer" in q for q in parsed.xray_queries)
     assert parsed.xray_queries_tier2
 
 

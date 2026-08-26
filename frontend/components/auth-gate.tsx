@@ -76,8 +76,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   if (phase === "checking") {
     return (
       <Centered>
-        <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
-        <p className="text-sm text-slate-500 dark:text-slate-400">
+        <Loader2 className="h-5 w-5 animate-spin text-muted" />
+        <p className="text-sm text-ink-soft">
           Checking your sign-in…
         </p>
       </Centered>
@@ -87,10 +87,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   if (phase === "unreachable") {
     return (
       <Centered>
-        <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+        <h1 className="text-lg font-semibold text-ink">
           Can&apos;t reach Synergy Scout
         </h1>
-        <p className="max-w-sm text-center text-sm text-slate-500 dark:text-slate-400">
+        <p className="max-w-sm text-center text-sm text-ink-soft">
           The app tried <span className="font-mono text-xs">{apiBaseUrl}</span>{" "}
           and got no answer. Start the backend, then try again.
         </p>
@@ -159,18 +159,18 @@ function PasswordForm({
     <Centered>
       <form
         onSubmit={submit}
-        className="w-full max-w-sm rounded-lg border border-slate-200 bg-white p-6 shadow-card dark:border-slate-800 dark:bg-slate-900"
+        className="w-full max-w-sm rounded-lg border border-line bg-surface p-6 shadow-card dark:border-line dark:bg-surface"
       >
         <div className="flex flex-col items-center gap-2 text-center">
           {isSetup ? (
-            <ShieldCheck className="h-6 w-6 text-brand dark:text-brand-light" />
+            <ShieldCheck className="h-6 w-6 text-accent" />
           ) : (
-            <Lock className="h-6 w-6 text-brand dark:text-brand-light" />
+            <Lock className="h-6 w-6 text-accent" />
           )}
-          <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+          <h1 className="text-lg font-semibold text-ink">
             {isSetup ? "Set your password" : "Sign in"}
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-ink-soft">
             {isSetup
               ? "This is the first time Synergy Scout has run. Choose a password — it's the only thing standing between anyone on your network and your API keys."
               : "Enter your Synergy Scout password to continue."}
@@ -187,7 +187,7 @@ function PasswordForm({
 
         <div className="mt-5 flex flex-col gap-3">
           <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-ink-soft">
               Password
             </span>
             <Input
@@ -201,7 +201,7 @@ function PasswordForm({
           </label>
           {isSetup && (
             <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-ink-soft">
                 Confirm password
               </span>
               <Input
@@ -216,7 +216,7 @@ function PasswordForm({
         </div>
 
         {isSetup && (
-          <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">
+          <p className="mt-2 text-[11px] text-muted">
             At least {minLength} characters. There is no reset link — write it
             down somewhere safe.
           </p>
@@ -239,7 +239,7 @@ function PasswordForm({
 
 function Centered({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex h-screen w-full flex-col items-center justify-center gap-3 bg-slate-50 px-4 dark:bg-slate-950">
+    <div className="flex h-screen w-full flex-col items-center justify-center gap-3 bg-canvas px-4">
       {children}
     </div>
   );

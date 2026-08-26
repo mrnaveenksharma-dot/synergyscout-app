@@ -11,7 +11,7 @@ export const Avatar = React.forwardRef<
   <AvatarPrimitive.Root
     ref={ref}
     className={cn(
-      "relative flex h-9 w-9 shrink-0 overflow-hidden rounded-full border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800",
+      "relative flex h-9 w-9 shrink-0 overflow-hidden rounded-full border border-line bg-canvas dark:border-line dark:bg-canvas",
       className,
     )}
     {...props}
@@ -38,7 +38,7 @@ export const AvatarFallback = React.forwardRef<
   <AvatarPrimitive.Fallback
     ref={ref}
     className={cn(
-      "flex h-full w-full items-center justify-center bg-gradient-to-br from-midnight-600 to-midnight-800 text-xs font-semibold text-white dark:from-slate-700 dark:to-slate-900",
+      "flex h-full w-full items-center justify-center bg-accent-soft text-xs font-semibold text-accent",
       className,
     )}
     {...props}

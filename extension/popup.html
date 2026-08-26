@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root { color-scheme: light; }
+      body {
+        margin: 0;
+        width: 300px;
+        font: 13px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: #f4f1ea;
+        color: #1f2a24;
+      }
+      header {
+        padding: 14px 16px 10px;
+        border-bottom: 1px solid #e2ddd0;
+      }
+      header h1 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        color: #2a5a4b;
+      }
+      header p { margin: 4px 0 0; font-size: 11px; color: #6b7269; }
+      .body { padding: 14px 16px; }
+      label { display: block; font-size: 11px; font-weight: 600; color: #4a544d; margin-bottom: 4px; }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border: 1px solid #d8d2c4;
+        border-radius: 8px;
+        font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+        background: #fff;
+      }
+      button {
+        margin-top: 10px;
+        width: 100%;
+        padding: 9px;
+        border: 0;
+        border-radius: 8px;
+        background: #2a5a4b;
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button.secondary { background: #fff; color: #2a5a4b; border: 1px solid #2a5a4b; }
+      .status { margin-top: 10px; font-size: 11px; min-height: 14px; }
+      .ok { color: #2a5a4b; }
+      .warn { color: #b06a17; }
+      .hint { margin-top: 12px; font-size: 11px; color: #6b7269; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>SynergyScout</h1>
+      <p>Pre-fills your messages. You always press Send.</p>
+    </header>
+    <div class="body">
+      <label for="api">Backend API URL</label>
+      <input id="api" type="text" spellcheck="false" placeholder="http://localhost:8000/api/v1" />
+      <button id="save">Save</button>
+      <button id="fill" class="secondary">Fill note on this page</button>
+      <button id="sync" class="secondary">Sync replies from this inbox</button>
+      <div id="status" class="status"></div>
+      <p class="hint">
+        Reply sync only reads the message threads already visible on your open
+        LinkedIn messages tab. Nothing runs in the background.
+      </p>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -25,16 +25,6 @@ export const API_KEY_INFO: Record<string, InfoTooltipContent> = {
     },
     quota: "A free tier is included on signup.",
   },
-  hunter: {
-    title: "Hunter.io API",
-    purpose: "Finds and verifies email addresses for a person or domain.",
-    stage: "Contact discovery during the sourcing stage.",
-    getKey: {
-      label: "Sign up at hunter.io → API & Integrations → copy your key.",
-      url: "https://hunter.io",
-    },
-    quota: "A free tier is included on signup.",
-  },
   github: {
     title: "GitHub token",
     purpose:
@@ -59,84 +49,6 @@ export const API_KEY_INFO: Record<string, InfoTooltipContent> = {
     quota:
       "Can also point at a local OpenAI-compatible server (Ollama, LM Studio, llama.cpp) — set the base URL in the AI / LLM provider section above. Pay-as-you-go on the real OpenAI API with no free tier.",
   },
-  apollo: {
-    title: "Apollo.io API",
-    purpose: "Contact and company database used for people enrichment.",
-    stage: "Candidate enrichment (free-tier pool).",
-    getKey: {
-      label: "Sign up at apollo.io → Settings → API → copy the key.",
-      url: "https://www.apollo.io",
-    },
-    quota:
-      "Free tier is pooled with PDL and Coresignal — the pipeline rotates between them automatically.",
-  },
-  pdl: {
-    title: "People Data Labs",
-    purpose: "People and company data API used to enrich candidate profiles.",
-    stage: "Candidate enrichment (free-tier pool).",
-    getKey: {
-      label: "Sign up at peopledatalabs.com → Dashboard → API keys.",
-      url: "https://www.peopledatalabs.com",
-    },
-    quota:
-      "Free tier is pooled with Apollo and Coresignal — the pipeline rotates between them automatically.",
-  },
-  coresignal: {
-    title: "Coresignal",
-    purpose: "Company, employee and skills data used to enrich candidates.",
-    stage: "Candidate enrichment (free-tier pool).",
-    getKey: {
-      label: "Sign up at coresignal.com → API access → copy the key.",
-      url: "https://coresignal.com",
-    },
-    quota:
-      "Free tier is pooled with Apollo and PDL — the pipeline rotates between them automatically.",
-  },
-  quickemailverify: {
-    title: "QuickEmailVerification",
-    purpose: "Real-time email verification with syntax, MX and SMTP checks.",
-    stage: "Email verification (free-tier pool).",
-    getKey: {
-      label:
-        "Sign up at quickemailverification.com → API section → copy the key.",
-      url: "https://quickemailverification.com",
-    },
-    quota:
-      "Free tier is pooled with the other email verifiers — the pipeline fails over between them automatically.",
-  },
-  myemailverifier: {
-    title: "MyEmailVerifier",
-    purpose: "Email verification with SMTP / MX checks before surfacing addresses.",
-    stage: "Email verification (free-tier pool).",
-    getKey: {
-      label: "Sign up at myemailverifier.com → API → copy the key.",
-      url: "https://myemailverifier.com",
-    },
-    quota:
-      "Free tier is pooled with the other email verifiers — the pipeline fails over between them automatically.",
-  },
-  zerobounce: {
-    title: "ZeroBounce",
-    purpose: "Email validation and deliverability checks.",
-    stage: "Email verification (free-tier pool).",
-    getKey: {
-      label: "Sign up at zerobounce.net → API → copy the key.",
-      url: "https://www.zerobounce.net",
-    },
-    quota:
-      "Free tier is pooled with the other email verifiers — the pipeline fails over between them automatically.",
-  },
-  billionverify: {
-    title: "BillionVerify",
-    purpose: "Bulk email verification service for validation at scale.",
-    stage: "Email verification (free-tier pool).",
-    getKey: {
-      label: "Sign up at billionverify.com → API → copy the key.",
-      url: "https://billionverify.com",
-    },
-    quota:
-      "Free tier is pooled with the other email verifiers — the pipeline fails over between them automatically.",
-  },
   brightdata: {
     title: "Bright Data",
     purpose:
@@ -148,19 +60,6 @@ export const API_KEY_INFO: Record<string, InfoTooltipContent> = {
     },
     quota:
       "Pay-as-you-go; only consumed when Premium fallback is enabled and free sources run dry.",
-  },
-  resend: {
-    title: "Resend",
-    purpose:
-      "Sends the outreach email to candidates and reports whether it was delivered, opened or bounced.",
-    stage: "Outreach — the message that actually reaches the candidate.",
-    getKey: {
-      label:
-        "Sign up at resend.com → API Keys → Create API key. You must also add your domain under Domains and complete the DNS records, or sends will be rejected.",
-      url: "https://resend.com",
-    },
-    quota:
-      "Free tier covers 3,000 emails a month (100 a day). Mail goes out from your verified domain, not a personal Gmail address.",
   },
 };
 
@@ -226,19 +125,6 @@ export const SERVICE_INFO: Record<string, ServiceInfo> = {
       purpose: "Headless browser for JavaScript-heavy profile pages and CAPTCHA resistance.",
       stage: "Optional — used when simple fetches are blocked.",
       dependencies: "Local browser binary. Installed with the backend.",
-    },
-  },
-  emailVerification: {
-    title: "Email verification",
-    critical: true,
-    content: {
-      title: "Email verification",
-      purpose:
-        "Verifies discovered emails via SMTP / MX checks before they are surfaced to you.",
-      stage: "Quality gate after contact discovery.",
-      dependencies: "One of the email verifier API keys (pooled).",
-      warning:
-        "Core quality gate. With it off, unverified and potentially invalid addresses are shown.",
     },
   },
   premiumFallback: {

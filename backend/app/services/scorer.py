@@ -125,6 +125,156 @@ _SUMMARY_PROMPT = """You are a recruiter's copilot. Summarize this candidate in 
 sentence (max 30 words), covering who they are, their seniority, and key stack.
 Return JSON: {"summary": "..."}"""
 
+_RATIONALE_PROMPT = """You are a recruiter's copilot writing a client-ready note on why a
+candidate fits a specific role. Given the role's required skills and the
+candidate's profile, write 1-2 sentences (max 45 words) that a recruiter could
+send to a hiring manager: name the concrete strengths that match the role, and
+if there is an obvious gap, note it plainly. Be specific and factual — no hype,
+no generic filler. Return JSON: {"rationale": "..."}"""
+
+_BRIEFING_PROMPT = """You are a senior technical recruiter's copilot. You are handed a
+specific role and one candidate's profile. Produce a briefing a recruiter can
+read in 60 seconds and then walk straight into a screening call.
+
+Ground every word in the candidate's profile and the role — never invent
+employers, tenures, or skills that are not present. If the profile is thin, say
+so plainly rather than padding.
+
+Return JSON with EXACTLY these keys:
+{
+  "overview": "2-4 sentences: who this person is, seniority, the stack/domain they clearly own, and the single most relevant thing for THIS role.",
+  "strengths": ["3-5 short bullet strings — concrete, role-relevant strengths drawn from the profile"],
+  "skills_to_verify": ["2-5 short bullet strings — required skills for the role that the profile hints at but does NOT clearly prove, so the recruiter knows what to probe. If the profile proves everything, list the highest-stakes skills worth confirming anyway."],
+  "screening_questions": [
+    {"question": "a specific question the recruiter can ask", "why": "one short line on what a good answer reveals"}
+  ],
+  "gap": "one plain sentence naming the biggest risk or mismatch for this role, or null if none stands out"
+}
+
+Give 3-5 screening questions, each tied to a skill that matters for this role
+(prefer the skills_to_verify). Keep every string tight and jargon-light — the
+recruiter may not be deeply technical. Return ONLY the JSON object."""
+
+
+async def generate_rationale(
+    candidate_text: str | None,
+    full_name: str,
+    parsed_skills: dict[str, list[str]] | None,
+    fit_score: float,
+) -> str | None:
+    """A short, client-ready reason this candidate fits the role.
+
+    Uses the same LLM path as :func:`generate_summary`. Falls back to a
+    deterministic sentence built from the skills the candidate's own text
+    actually matches, so the field is still meaningful when no LLM is
+    configured (rather than the empty "—" the UI showed before).
+    """
+    if not candidate_text:
+        return None
+    required = [s for terms in (parsed_skills or {}).values() for s in terms]
+    required_text = ", ".join(required[:25]) or "(none extracted)"
+    user = (
+        f"Candidate: {full_name}\n"
+        f"Fit score: {fit_score:.0f}/100\n\n"
+        f"Role's required skills: {required_text}\n\n"
+        f"Candidate profile:\n{candidate_text[:6000]}"
+    )
+    result = await chat_json(_RATIONALE_PROMPT, user)
+    if result and result.get("rationale"):
+        return str(result["rationale"])
+    # Deterministic fallback: name the required skills this profile actually hits.
+    lower = candidate_text.lower()
+    matched = [s for s in required if skill_present(s, lower)]
+    if matched:
+        shown = ", ".join(matched[:6])
+        return (
+            f"Fit score {fit_score:.0f}/100. Profile shows relevant experience "
+            f"in {shown}."
+        )
+    return f"Fit score {fit_score:.0f}/100 from overall profile match."
+
+
+# The shape the profile drawer expects. Kept small and predictable so a partial
+# or malformed model response degrades to a usable briefing rather than nothing.
+def _normalize_briefing(raw: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+
+    def _str_list(value: Any, limit: int) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        out: list[str] = []
+        for item in value:
+            text = str(item).strip()
+            if text:
+                out.append(text)
+        return out[:limit]
+
+    overview = str(raw.get("overview") or "").strip()
+    strengths = _str_list(raw.get("strengths"), 6)
+    skills_to_verify = _str_list(raw.get("skills_to_verify"), 6)
+
+    questions: list[dict[str, str]] = []
+    for item in raw.get("screening_questions") or []:
+        if isinstance(item, dict):
+            q = str(item.get("question") or "").strip()
+            why = str(item.get("why") or "").strip()
+        else:
+            q, why = str(item).strip(), ""
+        if q:
+            questions.append({"question": q, "why": why})
+        if len(questions) >= 6:
+            break
+
+    gap_raw = raw.get("gap")
+    gap = str(gap_raw).strip() if gap_raw not in (None, "", "null") else None
+
+    # Nothing usable came back — signal "no briefing" so the UI shows the summary.
+    if not overview and not strengths and not questions:
+        return None
+    return {
+        "overview": overview,
+        "strengths": strengths,
+        "skills_to_verify": skills_to_verify,
+        "screening_questions": questions,
+        "gap": gap,
+    }
+
+
+async def generate_briefing(
+    candidate_text: str | None,
+    full_name: str,
+    parsed_skills: dict[str, list[str]] | None,
+    fit_score: float,
+    *,
+    job_title: str | None = None,
+    seniority: str | None = None,
+) -> dict[str, Any] | None:
+    """A recruiter-ready, JD-aware briefing for the profile drawer.
+
+    Maps the candidate against the role: an overview, standout strengths, the
+    required skills that still need verifying, and specific screening questions.
+    Returns a structured dict (see :func:`_normalize_briefing`) or ``None`` when
+    there is nothing to brief on / no LLM is configured — the UI then falls back
+    to the one-line ``ai_summary``.
+    """
+    if not candidate_text:
+        return None
+    required = [s for terms in (parsed_skills or {}).values() for s in terms]
+    required_text = ", ".join(required[:30]) or "(none extracted)"
+    role_line = job_title or "(role title not parsed)"
+    if seniority:
+        role_line = f"{role_line} — {seniority} level"
+    user = (
+        f"Role: {role_line}\n"
+        f"Role's required skills: {required_text}\n"
+        f"Fit score for this candidate: {fit_score:.0f}/100\n\n"
+        f"Candidate: {full_name}\n"
+        f"Candidate profile:\n{candidate_text[:6000]}"
+    )
+    result = await chat_json(_BRIEFING_PROMPT, user)
+    return _normalize_briefing(result)
+
 
 def _embedding_from_dimensions(vec: list[float], dim: int) -> list[float]:
     """Pad/truncate to the configured dimension."""

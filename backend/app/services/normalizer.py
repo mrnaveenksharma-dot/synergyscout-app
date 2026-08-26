@@ -17,6 +17,32 @@ EMAIL_RE = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+")
 LINKEDIN_RE = re.compile(r"(?:https?://)?(?:www\.)?linkedin\.com/in/[\w\-]+")
 GITHUB_RE = re.compile(r"(?:https?://)?(?:www\.)?github\.com/([A-Za-z0-9\-]+)/?")
 
+# Hard length limits on the short display columns of ``candidate_profiles``
+# (see app/models/candidate.py). The database columns are VARCHAR(n); a scraped
+# value longer than the column raises StringDataRightTruncationError on INSERT,
+# which killed the whole run part-way — one bad record (e.g. a LinkedIn *post*
+# whose "location" was the entire post body) took down every candidate behind it
+# in the same batch. Clamping here means a messy source degrades to a truncated
+# field on one row, never a failed run. The generous margin under each limit
+# leaves room for the DB to store it even if a multibyte character lands on the
+# boundary.
+_FIELD_LIMITS = {
+    "full_name": 250,
+    "headline": 490,
+    "current_company": 250,
+    "location": 250,
+}
+
+
+def _clamp(value: str | None, limit: int) -> str | None:
+    """Trim a value to ``limit`` characters, or return it unchanged/None."""
+    if value is None:
+        return None
+    value = value.strip()
+    if len(value) <= limit:
+        return value
+    return value[: limit - 1].rstrip() + "…"
+
 
 def _guess_name(text: str) -> str | None:
     """Heuristic: first paragraph of a profile is usually the name."""
@@ -38,6 +64,26 @@ def _guess_headline(text: str) -> str | None:
     return None
 
 
+def is_linkedin_source(
+    *,
+    source: str,
+    url: str | None,
+    people_record: dict[str, Any] | None = None,
+) -> bool:
+    """Whether this record's text is a LinkedIn profile page.
+
+    LinkedIn pages have a fixed markdown shape parsed by regex
+    (``parse_linkedin_markdown``); everything else needs the LLM extractor to
+    reach the same structured fields (#31). Exposed so the pipeline can decide
+    whether to run that (async) extraction before calling ``normalize_candidate``.
+    """
+    pr = people_record or {}
+    linkedin = url if url and "linkedin.com/in/" in url else None
+    return source in ("EXA", "EXA_SEARCH", "LINKEDIN") or bool(
+        linkedin or pr.get("linkedin_url")
+    )
+
+
 def normalize_candidate(
     *,
     raw_content: str,
@@ -45,10 +91,17 @@ def normalize_candidate(
     url: str | None,
     github_profile: dict[str, Any] | None = None,
     people_record: dict[str, Any] | None = None,
+    structured_profile: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the 3D normalized candidate object.
 
     Returns a dict with the shape consumed by CandidateProfile.
+
+    ``structured_profile`` is a pre-computed structured profile (same shape as
+    ``parse_linkedin_markdown`` returns) for sources that are NOT LinkedIn — the
+    LLM extraction the pipeline runs on crawl4ai/open-web text so those free
+    profiles carry the same skills/experience fields as a paid LinkedIn hit (#31).
+    It is ignored for LinkedIn sources, which are parsed from their own markdown.
     """
     text = raw_content or ""
     emails = list(dict.fromkeys(EMAIL_RE.findall(text)))  # dedupe, keep order
@@ -79,17 +132,18 @@ def normalize_candidate(
     ]
     emails = list(dict.fromkeys([*emails, *provider_emails]))
 
-    # If the raw content is a LinkedIn profile rendered as markdown (Exa),
-    # parse the full LinkedIn-style structure into raw_data["linkedin"].
+    # Structured profile: LinkedIn markdown is parsed here with regex; every
+    # other source's text is parsed upstream by the LLM extractor (#31) and
+    # arrives as ``structured_profile``, so the two produce the same shape and a
+    # free open-web profile is not emptier than a paid LinkedIn one.
     linkedin_profile: dict[str, Any] = {}
-    is_linkedin_source = source in ("EXA", "EXA_SEARCH", "LINKEDIN") or bool(
-        linkedin or pr.get("linkedin_url")
-    )
-    if is_linkedin_source and text.strip():
+    if is_linkedin_source(source=source, url=url, people_record=people_record) and text.strip():
         try:
             linkedin_profile = parse_linkedin_markdown(text)
         except Exception as exc:  # pragma: no cover - parser is defensive
             logger.warning("linkedin parse failed: %s", exc)
+    elif structured_profile:
+        linkedin_profile = structured_profile
 
     # Let structured parsing win for the primary display fields.
     li = linkedin_profile or {}
@@ -122,10 +176,10 @@ def normalize_candidate(
         company = company[1:]
 
     normalized: dict[str, Any] = {
-        "full_name": full_name,
-        "headline": headline,
-        "current_company": company,
-        "location": location,
+        "full_name": _clamp(full_name, _FIELD_LIMITS["full_name"]),
+        "headline": _clamp(headline, _FIELD_LIMITS["headline"]),
+        "current_company": _clamp(company, _FIELD_LIMITS["current_company"]),
+        "location": _clamp(location, _FIELD_LIMITS["location"]),
         # Canonical from the moment they enter the system: these two become the
         # candidate's identity key, so "/in/jane-doe/" and "/in/jane-doe" must not
         # be able to produce two different keys for one person.

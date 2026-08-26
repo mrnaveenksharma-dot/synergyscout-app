@@ -20,6 +20,7 @@ import {
   fetchEnrollment,
   sendOutreach,
 } from "@/lib/api";
+import { isExtensionReady, openLinkedInDraft } from "@/lib/extension-bridge";
 import {
   OUTREACH_STATUS_META,
   OUTREACH_STATUSES,
@@ -51,7 +52,7 @@ function ChannelRow({ candidate }: { candidate: JobCandidate }) {
     );
   } else {
     items.push(
-      <span key="li" className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-400 dark:border-slate-700">
+      <span key="li" className="inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-xs text-muted dark:border-line">
         <Linkedin className="h-3.5 w-3.5" />
         No LinkedIn
       </span>,
@@ -74,7 +75,7 @@ function ChannelRow({ candidate }: { candidate: JobCandidate }) {
   }
   if (candidate.has_phone) {
     items.push(
-      <span key="ph" className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
+      <span key="ph" className="inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-xs text-ink-soft dark:border-line dark:text-muted">
         <Phone className="h-3.5 w-3.5" />
         Phone
       </span>,
@@ -102,11 +103,11 @@ function CadenceChip({ enrollment }: { enrollment: OutreachEnrollment | null }) 
         enrollment.stop_reason === "DECLINED"
           ? "Stopped — they declined"
           : "Stopped — they replied",
-      cls: "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
+      cls: "border-line bg-canvas text-ink-soft dark:border-line dark:bg-canvas dark:text-muted",
     },
     COMPLETED: {
       label: "Follow-ups complete",
-      cls: "border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400",
+      cls: "border-line bg-canvas text-ink-soft dark:border-line dark:bg-canvas dark:text-muted",
     },
   };
   const m = map[enrollment.state];
@@ -138,6 +139,19 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
   const [replyResult, setReplyResult] = React.useState<
     Record<string, OutreachReplyResult>
   >({});
+  // Whether the browser extension is installed & talking to us. Checked on
+  // mount (the extension announces itself shortly after the page loads).
+  const [extReady, setExtReady] = React.useState(false);
+  React.useEffect(() => {
+    const check = () => setExtReady(isExtensionReady());
+    check();
+    const t = setInterval(check, 1000);
+    const stop = setTimeout(() => clearInterval(t), 5000);
+    return () => {
+      clearInterval(t);
+      clearTimeout(stop);
+    };
+  }, []);
   const q = search.trim().toLowerCase();
 
   const pool = candidates
@@ -230,6 +244,44 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
     }
   };
 
+  // Extension flow: hand the profile URL + AI draft to the browser extension,
+  // which opens LinkedIn and pre-fills the message. The USER presses Send there;
+  // the extension then records the send against the backend on its own, so we
+  // don't optimistically advance the status here — the funnel updates when the
+  // outreach list next refreshes.
+  const messageViaExtension = async (candidate: JobCandidate) => {
+    const body = (messages[candidate.id] ?? candidate.outreach_message ?? "").trim();
+    if (!body) {
+      setErrors((prev) => ({ ...prev, [candidate.id]: "Draft a message first." }));
+      return;
+    }
+    if (!candidate.linkedin_url) {
+      setErrors((prev) => ({ ...prev, [candidate.id]: "No LinkedIn URL for this candidate." }));
+      return;
+    }
+    setErrors((prev) => ({ ...prev, [candidate.id]: "" }));
+    try {
+      const result = await openLinkedInDraft({
+        jobId: job.id,
+        candidateId: candidate.id,
+        candidateName: candidate.full_name,
+        profileUrl: candidate.linkedin_url,
+        message: body,
+      });
+      if (!result.ok) {
+        setErrors((prev) => ({
+          ...prev,
+          [candidate.id]: result.error ?? "Extension couldn't open LinkedIn.",
+        }));
+      }
+    } catch (err) {
+      setErrors((prev) => ({
+        ...prev,
+        [candidate.id]: err instanceof Error ? err.message : "Extension not available.",
+      }));
+    }
+  };
+
   // Paste-the-reply box (3.3): send the text to the AI, which classifies it,
   // extracts facts, drafts a response, and stops the follow-up cadence. The
   // returned status is reflected on the funnel locally.
@@ -259,21 +311,21 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <h2 className="text-sm font-semibold text-ink">
             Outreach
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-0.5 text-xs text-ink-soft">
             LinkedIn-first, since most contacts won&apos;t have a verified email. Open the
             profile, draft a message, and track who you&apos;ve contacted.
           </p>
         </div>
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter outreach…"
-            className="h-9 w-52 rounded-md border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-brand-light focus:outline-none focus:ring-2 focus:ring-brand-light/30 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            className="h-9 w-52 rounded-md border border-line bg-surface pl-8 pr-3 text-xs text-ink placeholder:text-muted focus:border-accent-light focus:outline-none focus:ring-2 focus:ring-accent-light/30 dark:border-line dark:bg-surface dark:text-muted"
           />
         </div>
       </div>
@@ -283,22 +335,34 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
           <Send className="h-3.5 w-3.5 shrink-0" />
           <span>
             <span className="font-medium">{readyToMessage.length}</span> candidate
-            {readyToMessage.length === 1 ? "" : "s"} ready to message — open their
-            profile on LinkedIn and reach out.
+            {readyToMessage.length === 1 ? "" : "s"} ready to message —{" "}
+            {extReady
+              ? "click Message on LinkedIn to open their profile with the draft ready."
+              : "open their profile on LinkedIn and reach out."}
+          </span>
+        </div>
+      )}
+
+      {extReady && (
+        <div className="flex items-center gap-2 rounded-md border border-accent-4 bg-accent-soft px-3 py-2 text-xs text-accent">
+          <Linkedin className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            Extension connected — messages open pre-filled on LinkedIn. You press
+            Send; SynergyScout records it automatically. It never sends for you.
           </span>
         </div>
       )}
 
       {pool.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-300 py-16 text-center dark:border-slate-700">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800">
-            <SearchX className="h-6 w-6 text-slate-400" />
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line py-16 text-center dark:border-line">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-canvas">
+            <SearchX className="h-6 w-6 text-muted" />
           </div>
           <div>
-            <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+            <p className="text-sm font-medium text-ink">
               No candidates in outreach yet
             </p>
-            <p className="mt-0.5 text-xs text-slate-400">
+            <p className="mt-0.5 text-xs text-muted">
               Move screened candidates here to start reaching out.
             </p>
           </div>
@@ -316,7 +380,7 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
             return (
               <div
                 key={candidate.id}
-                className="rounded-lg border border-slate-200 bg-white p-4 shadow-card dark:border-slate-800 dark:bg-slate-900"
+                className="rounded-lg border border-line bg-surface p-4 shadow-card dark:border-line dark:bg-surface"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
@@ -325,7 +389,7 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
                     </Avatar>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                        <span className="truncate text-sm font-medium text-ink">
                           {candidate.full_name}
                         </span>
                         <span className={cn("rounded border px-1.5 py-px text-[10px] font-medium", meta.chip)}>
@@ -333,7 +397,7 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
                         </span>
                         <CadenceChip enrollment={enrollments[candidate.id] ?? null} />
                       </div>
-                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      <p className="truncate text-xs text-ink-soft">
                         {candidate.headline}
                         {candidate.current_company ? ` · ${candidate.current_company}` : ""}
                       </p>
@@ -350,7 +414,7 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
                             : (candidate.outreach_channel ?? (candidate.linkedin_url ? "LINKEDIN" : "EMAIL")),
                       })
                     }
-                    className="h-8 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700 focus:border-brand-light focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    className="h-8 rounded-md border border-line bg-surface px-2 text-xs text-ink-soft focus:border-accent-light focus:outline-none dark:border-line dark:bg-surface dark:text-muted"
                   >
                     {OUTREACH_STATUSES.map((status) => (
                       <option key={status} value={status}>
@@ -380,7 +444,7 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
                       {message ? "Redraft message" : "Draft message"}
                     </Button>
                     {!message && (
-                      <span className="text-[11px] text-slate-400">
+                      <span className="text-[11px] text-muted">
                         AI drafts a LinkedIn intro tailored to this candidate.
                       </span>
                     )}
@@ -391,13 +455,13 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
                       onChange={(e) => setMessages((prev) => ({ ...prev, [candidate.id]: e.target.value }))}
                       onBlur={() => onPatch(candidate.id, { outreach_message: message })}
                       rows={3}
-                      className="mt-2 w-full resize-none rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700 focus:border-brand-light focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      className="mt-2 w-full resize-none rounded-md border border-line bg-canvas px-3 py-2 text-xs leading-relaxed text-ink-soft focus:border-accent-light focus:bg-surface focus:outline-none dark:border-line dark:bg-surface dark:text-muted"
                     />
                   )}
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-muted">
                     Fit {candidate.fit_score} · {candidate.location ?? "location n/a"}
                   </span>
                   <div className="flex items-center gap-2">
@@ -419,16 +483,26 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
                     <Button
                       size="sm"
                       variant={candidate.has_email ? "outline" : "primary"}
-                      onClick={() => send(candidate, "LINKEDIN")}
+                      onClick={() =>
+                        candidate.linkedin_url
+                          ? messageViaExtension(candidate)
+                          : send(candidate, "LINKEDIN")
+                      }
                       disabled={isSending}
-                      title="You send this on LinkedIn by hand — this records that you did"
+                      title={
+                        candidate.linkedin_url
+                          ? "Opens LinkedIn and pre-fills the message — you press Send, then it's recorded automatically"
+                          : "You send this on LinkedIn by hand — this records that you did"
+                      }
                     >
                       {isSending ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <Linkedin className="h-3.5 w-3.5" />
                       )}
-                      I sent it on LinkedIn
+                      {candidate.linkedin_url
+                        ? "Message on LinkedIn"
+                        : "I sent it on LinkedIn"}
                     </Button>
                   </div>
                 </div>
@@ -439,21 +513,21 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
                 )}
 
                 {contacted && (
-                  <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <div className="mt-3 border-t border-line pt-3 dark:border-line">
                     {!isReplyOpen && !reply ? (
                       <button
                         type="button"
                         onClick={() =>
                           setReplyOpen((prev) => ({ ...prev, [candidate.id]: true }))
                         }
-                        className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                        className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-soft hover:text-ink-soft dark:text-muted dark:hover:text-muted"
                       >
                         <MessageSquarePlus className="h-3.5 w-3.5" />
                         They replied? Paste it here
                       </button>
                     ) : (
                       <div className="space-y-2">
-                        <label className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        <label className="text-[11px] font-medium text-ink-soft">
                           Paste their reply — the AI reads it, pulls out notice period,
                           salary, and contact details, and drafts your response.
                         </label>
@@ -464,7 +538,7 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
                           }
                           rows={3}
                           placeholder="e.g. Thanks for reaching out! I'm interested. I'm on a 2-month notice…"
-                          className="w-full resize-none rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700 focus:border-brand-light focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          className="w-full resize-none rounded-md border border-line bg-canvas px-3 py-2 text-xs leading-relaxed text-ink-soft focus:border-accent-light focus:bg-surface focus:outline-none dark:border-line dark:bg-surface dark:text-muted"
                         />
                         <div className="flex items-center gap-2">
                           <Button
@@ -493,7 +567,7 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
                     )}
 
                     {reply && (
-                      <div className="mt-3 space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/50">
+                      <div className="mt-3 space-y-2 rounded-md border border-line bg-canvas p-3 dark:border-line dark:bg-surface/50">
                         <div className="flex flex-wrap gap-2 text-[11px]">
                           <span className={cn(
                             "rounded border px-1.5 py-px font-medium",
@@ -504,37 +578,37 @@ export function OutreachTab({ job, candidates, onPatch }: JobTabProps) {
                             {reply.status}
                           </span>
                           {reply.notice_period && (
-                            <span className="rounded border border-slate-200 px-1.5 py-px text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                            <span className="rounded border border-line px-1.5 py-px text-ink-soft dark:border-line dark:text-muted">
                               Notice: {reply.notice_period}
                             </span>
                           )}
                           {reply.salary_expectation && (
-                            <span className="rounded border border-slate-200 px-1.5 py-px text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                            <span className="rounded border border-line px-1.5 py-px text-ink-soft dark:border-line dark:text-muted">
                               Salary: {reply.salary_expectation}
                             </span>
                           )}
                           {reply.email && (
-                            <span className="rounded border border-slate-200 px-1.5 py-px text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                            <span className="rounded border border-line px-1.5 py-px text-ink-soft dark:border-line dark:text-muted">
                               {reply.email}
                             </span>
                           )}
                           {reply.phone && (
-                            <span className="rounded border border-slate-200 px-1.5 py-px text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                            <span className="rounded border border-line px-1.5 py-px text-ink-soft dark:border-line dark:text-muted">
                               {reply.phone}
                             </span>
                           )}
                         </div>
                         {reply.summary && (
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          <p className="text-[11px] text-ink-soft">
                             {reply.summary}
                           </p>
                         )}
                         {reply.suggested_reply && (
                           <div>
-                            <p className="mb-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                            <p className="mb-1 text-[11px] font-medium text-ink-soft">
                               Suggested reply
                             </p>
-                            <p className="whitespace-pre-wrap rounded-md border border-slate-200 bg-white px-3 py-2 text-xs leading-relaxed text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                            <p className="whitespace-pre-wrap rounded-md border border-line bg-surface px-3 py-2 text-xs leading-relaxed text-ink-soft dark:border-line dark:bg-surface dark:text-muted">
                               {reply.suggested_reply}
                             </p>
                           </div>

@@ -270,11 +270,113 @@ ROLE_NOUNS = [
 # Seniority prefixes kept at the front of every title variant.
 SENIORITY_PREFIXES = ["Senior", "Staff", "Principal", "Lead", "Head of", "Director"]
 
+# Filler adjectives a JD wraps around the real title ("we are looking for an
+# experienced Senior ML Engineer"). Stripped from the front of the parsed title
+# so "Senior" leads the phrase and stays a detectable seniority prefix — see
+# _strip_title_noise for why leaving them in fills the search with junior hits.
+TITLE_NOISE_ADJECTIVES = {
+    "experienced", "passionate", "talented", "seasoned", "skilled",
+    "motivated", "dynamic", "dedicated", "enthusiastic", "exceptional",
+    "highly", "proven", "accomplished", "results-driven", "hands-on",
+    "an", "a", "the",
+}
+
 # Terms that add no discriminating power to a Boolean query (dilute results).
 GENERIC_ROLE_TERMS = {
     "engineer", "developer", "scientist", "architect", "designer",
     "manager", "analyst", "professional", "specialist", "engineers", "developer ",
 }
+
+# Offline JD completion (Level B). When a JD is thin — the recruiter typed
+# "Senior ML Engineer, Python" and little else — the AI infers the tools a role
+# like that obviously implies. This map is the no-key fallback that runs when no
+# LLM key is set (the LLM path does its own, richer inference). Keyed by a role
+# phrase matched anywhere in the title; the value is the {category: [skills]} the
+# role typically requires. Inference NEVER overwrites a stated skill — anything
+# the JD already names is subtracted before these are offered (see _infer_skills)
+# — and the recruiter can strike any wrong guess before the search runs.
+ROLE_SKILL_HINTS: list[tuple[tuple[str, ...], dict[str, list[str]]]] = [
+    (
+        ("machine learning", "ml engineer", "ml scientist", "ai engineer"),
+        {
+            "data_science": ["machine learning", "pytorch", "tensorflow", "deep learning"],
+            "python": ["python"],
+            "cloud": ["aws", "docker"],
+        },
+    ),
+    (
+        ("generative ai", "genai", "llm", "nlp"),
+        {
+            "data_science": [
+                "llm", "large language models", "rag", "langchain",
+                "transformers", "fine-tuning", "prompt engineering",
+            ],
+            "python": ["python"],
+        },
+    ),
+    (
+        ("data scientist", "data science"),
+        {
+            "data_science": ["machine learning", "pandas", "scikit-learn", "numpy"],
+            "python": ["python"],
+            "backend": ["sql"],
+        },
+    ),
+    (
+        ("computer vision", "cv engineer"),
+        {
+            "data_science": ["computer vision", "opencv", "pytorch", "object detection"],
+            "python": ["python"],
+        },
+    ),
+    (
+        ("backend", "back-end", "back end"),
+        {
+            "python": ["python"],
+            "backend": ["api", "rest", "postgresql", "microservices"],
+            "cloud": ["docker", "aws"],
+        },
+    ),
+    (
+        ("frontend", "front-end", "front end"),
+        {
+            "javascript": ["javascript", "typescript", "react"],
+            "frontend": ["html", "css"],
+        },
+    ),
+    (
+        ("full stack", "fullstack", "full-stack"),
+        {
+            "javascript": ["javascript", "typescript", "react", "node.js"],
+            "backend": ["api", "rest", "postgresql"],
+            "cloud": ["docker"],
+        },
+    ),
+    (
+        ("devops", "sre", "site reliability", "platform engineer"),
+        {
+            "cloud": ["aws", "kubernetes", "docker", "terraform"],
+            "devops": ["ci/cd", "monitoring", "observability"],
+        },
+    ),
+    (
+        ("mobile", "ios engineer", "android engineer"),
+        {
+            "mobile": ["swift", "kotlin", "react native"],
+        },
+    ),
+    (
+        ("security", "appsec", "penetration"),
+        {
+            "security": ["owasp", "penetration testing", "threat modeling", "sast"],
+        },
+    ),
+]
+
+# A JD with at least this many stated skills is treated as complete — no
+# inference is offered. Only genuinely thin JDs get completed, so a fully-written
+# JD is left exactly as the recruiter wrote it.
+INFERENCE_SKILL_THRESHOLD = 4
 
 # Job-board / irrelevant-result negatives that belong on every query so we do
 # not surface LinkedIn *job listings* instead of candidate profiles. Kept tight
@@ -353,6 +455,11 @@ class ParsedJob:
     title: str
     seniority: str | None = None
     skills: dict[str, list[str]] = field(default_factory=dict)
+    # Skills the AI added to complete a thin JD. Kept apart from ``skills`` (what
+    # the JD actually stated) so the UI can show provenance and the recruiter can
+    # strike any wrong guess. The Boolean builder searches on stated + inferred
+    # together (see ``all_skills``), but the split is preserved everywhere else.
+    inferred_skills: dict[str, list[str]] = field(default_factory=dict)
     years_experience: int | None = None
     location_constraints: str | None = None
     location_strategy: dict[str, Any] = field(default_factory=dict)
@@ -361,11 +468,30 @@ class ParsedJob:
     xray_queries: list[str] = field(default_factory=list)
     xray_queries_tier2: list[str] = field(default_factory=list)
 
+    def all_skills(self) -> dict[str, list[str]]:
+        """Stated + inferred skills merged for the Boolean builder.
+
+        The builder searches on both, but ``skills`` and ``inferred_skills`` stay
+        separate in storage and in the UI. Merge is per-category, de-duplicated,
+        stated-first so a term written in the JD is never dropped for an inferred
+        duplicate.
+        """
+        merged: dict[str, list[str]] = {
+            cat: list(terms) for cat, terms in self.skills.items()
+        }
+        for cat, terms in self.inferred_skills.items():
+            bucket = merged.setdefault(cat, [])
+            for term in terms:
+                if term not in bucket:
+                    bucket.append(term)
+        return merged
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "title": self.title,
             "seniority": self.seniority,
             "skills": self.skills,
+            "inferred_skills": self.inferred_skills,
             "years_experience": self.years_experience,
             "location_constraints": self.location_constraints,
             "location_strategy": self.location_strategy,
@@ -388,7 +514,7 @@ class ParsedJob:
         synonyms, abbreviations = _split_title_variants(self.title, variants)
         skill_groups = [
             {"group_name": name, "keywords": terms}
-            for name, terms in self.skills.items()
+            for name, terms in self.all_skills().items()
             if terms
         ]
         negative_keywords = [
@@ -418,6 +544,16 @@ Return a JSON object with exactly these keys:
 - "seniority": seniority level, one of "Senior"|"Staff"|"Principal"|"Lead"|"Head of"|"Director"|"Junior"|null
 - "skills": object mapping skill category -> list of specific skills
   (e.g. {"backend": ["FastAPI", "PostgreSQL"], "data_science": ["PyTorch"]})
+  Include ONLY skills actually stated or clearly required in the JD text.
+- "inferred_skills": object in the SAME shape as "skills", listing closely-related
+  skills you are INFERRING to complete a thin job description. Rules:
+    * Only infer when the JD is sparse. If the JD already lists many concrete
+      skills, return an empty object {} here.
+    * Infer only skills that a role with this title and these stated skills would
+      almost certainly require (e.g. a "Senior ML Engineer" JD that names only
+      "Python" plausibly implies PyTorch/TensorFlow, deep learning, Docker).
+    * NEVER repeat a skill already present in "skills". Keep the two disjoint.
+    * Be conservative — 3 to 8 inferred skills total. Do not pad.
 - "years_experience": minimum years of experience required (integer or null)
 - "location_constraints": required location string, or "Remote"/"Hybrid", or null
 - "keywords": flat list of 10-18 high-signal search keywords (role terms, must-have
@@ -450,6 +586,91 @@ def _normalize_skills(text: str) -> dict[str, list[str]]:
     return matched
 
 
+def _skill_count(skills: dict[str, list[str]]) -> int:
+    """Total distinct skills across all categories."""
+    return sum(len(terms) for terms in skills.values())
+
+
+def _coerce_skill_map(raw: Any) -> dict[str, list[str]]:
+    """Normalise an LLM/JSON skills object into ``{category: [str, ...]}``.
+
+    The model mostly returns the right shape, but not always — a category may
+    come back as a bare string, a value may be a number, or the whole thing may
+    be a flat list. Anything unusable is dropped rather than trusted, so a
+    malformed field can never crash the builder downstream.
+    """
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, list[str]] = {}
+    for category, terms in raw.items():
+        if not isinstance(category, str):
+            continue
+        if isinstance(terms, str):
+            values = [terms]
+        elif isinstance(terms, (list, tuple)):
+            values = [str(t).strip() for t in terms if str(t).strip()]
+        else:
+            continue
+        values = [v for v in values if v]
+        if values:
+            out[category] = values
+    return out
+
+
+def _dedupe_inferred(
+    stated: dict[str, list[str]], inferred: dict[str, list[str]]
+) -> dict[str, list[str]]:
+    """Drop from ``inferred`` anything already stated, and de-duplicate.
+
+    Inference exists to *widen* a thin JD, never to restate it, so a skill the
+    recruiter already wrote must never resurface labelled "Added by Synergy
+    Scout". Comparison is case-insensitive across every stated category — a
+    stated ``python`` suppresses an inferred ``Python`` no matter which bucket
+    each landed in.
+    """
+    stated_flat = {
+        t.lower().strip() for terms in stated.values() for t in terms
+    }
+    cleaned: dict[str, list[str]] = {}
+    for category, terms in inferred.items():
+        seen: set[str] = set()
+        kept: list[str] = []
+        for term in terms:
+            key = term.lower().strip()
+            if not key or key in stated_flat or key in seen:
+                continue
+            seen.add(key)
+            kept.append(term)
+        if kept:
+            cleaned[category] = kept
+    return cleaned
+
+
+def _infer_skills(
+    title: str, stated: dict[str, list[str]]
+) -> dict[str, list[str]]:
+    """Offline JD completion (Level B) — the no-LLM-key fallback.
+
+    A thin JD (fewer than ``INFERENCE_SKILL_THRESHOLD`` stated skills) gets the
+    tools its role obviously implies, drawn from ``ROLE_SKILL_HINTS`` and matched
+    on the title. A JD that already lists plenty of skills is left untouched.
+    Anything already stated is subtracted, so the result is purely additive.
+    """
+    if _skill_count(stated) >= INFERENCE_SKILL_THRESHOLD:
+        return {}
+    lower_title = title.lower()
+    merged: dict[str, list[str]] = {}
+    for phrases, hint in ROLE_SKILL_HINTS:
+        if not any(p in lower_title for p in phrases):
+            continue
+        for category, terms in hint.items():
+            bucket = merged.setdefault(category, [])
+            for term in terms:
+                if term not in bucket:
+                    bucket.append(term)
+    return _dedupe_inferred(stated, merged)
+
+
 def _extract_seniority(text: str, title: str) -> str | None:
     combined = f"{title} {text}".lower()
     for level in ["principal", "staff", "head of", "director", "senior", "lead"]:
@@ -466,6 +687,25 @@ def _extract_exclusions(text: str) -> list[str]:
         if term in lower
     ]
     return list(dict.fromkeys([*DEFAULT_EXCLUSIONS, *extra]))
+
+
+def _strip_title_noise(title: str) -> str:
+    """Drop leading filler adjectives a JD wraps around the real role title.
+
+    "experienced Senior Machine Learning Engineer" -> "Senior Machine Learning
+    Engineer". JDs open with "We are looking for an experienced/passionate/
+    talented …", and the intro-phrase regex below captures that adjective into
+    the title because it sits before the seniority word. Left in, it becomes a
+    quoted OR-variant nobody's headline contains and — worse — it pushes "Senior"
+    out of the middle of the phrase, so the synonym-swapped variants silently
+    drop the seniority lock and the search fills with mid/junior profiles. This
+    is the single biggest contributor to the junk the user flagged, so the fix
+    lives at the canonical title and both the heuristic and LLM paths run it.
+    """
+    words = title.split()
+    while words and words[0].lower().strip(",.-") in TITLE_NOISE_ADJECTIVES:
+        words.pop(0)
+    return " ".join(words) or title
 
 
 def _extract_role_title(raw_text: str) -> str:
@@ -515,7 +755,7 @@ def _extract_role_title(raw_text: str) -> str:
         if m:
             parts = [p.strip() for p in m.groups() if p and p.strip()]
             title = " ".join(parts)
-            return title[:80]
+            return _strip_title_noise(title[:80])
 
     # Fall back to the whole line, trimmed at a trailing clause. Em dash and
     # pipe are here alongside the en dash because a headline like
@@ -524,7 +764,7 @@ def _extract_role_title(raw_text: str) -> str:
     # quoted phrase nobody's profile contains, and cost ~5 words of the 32-word
     # budget to do it.
     title = re.split(r"(?i)\s+(?:with|at|for|in|—|–|\||·|-)\s+", first_line, maxsplit=1)[0]
-    return title[:80]
+    return _strip_title_noise(title[:80])
 
 
 def _escape_term(term: str) -> str:
@@ -978,7 +1218,10 @@ def _build_boolean_queries(parsed: ParsedJob) -> list[str]:
     actually read (E1). Buckets are dropped whole, worst-ranked first; see
     ``QUERY_WORD_BUDGET`` for why and ``RANK_*`` for the order.
     """
-    skills = _dedupe_skills(parsed.skills)
+    # Stated + inferred skills together — inference is meant to widen a thin JD's
+    # recall, so the completed set is what the search runs on.
+    merged_skills = parsed.all_skills()
+    skills = _dedupe_skills(merged_skills)
     if not skills:
         skills = parsed.keywords
 
@@ -1035,8 +1278,8 @@ def _build_boolean_queries(parsed: ParsedJob) -> list[str]:
     # skills raised UnboundLocalError, which Pipeline.run turned into a job
     # marked FAILED with no candidates.
     singles = [_escape_term(s) for s in skills]
-    if isinstance(parsed.skills, dict) and parsed.skills:
-        or_groups = _skill_or_groups(parsed.skills)
+    if merged_skills:
+        or_groups = _skill_or_groups(merged_skills)
     else:
         or_groups = []
     if not or_groups:
@@ -1090,29 +1333,56 @@ def _build_boolean_queries(parsed: ParsedJob) -> list[str]:
             seen_cores.add(key)
             (cores if into is None else into).append(buckets)
 
+    # A "distinctive" title is one that carries a real role noun beyond the
+    # generic word ("Machine Learning Engineer", not bare "Engineer"). When we
+    # have one, every query should stay title-scoped — that is what the user's
+    # gold-standard query does, and dropping the title is the single biggest
+    # source of junk (a PyTorch-using junior analyst matches a title-less
+    # skills+location query). The title-less recall cores below are therefore
+    # gated: they run only for generic titles, where the title cannot carry the
+    # query on its own and recall would otherwise collapse.
+    title_is_distinctive = bool(title_group) and bool(
+        " ".join(
+            w for w in parsed.title.lower().split() if w.lower() not in GENERIC_ROLE_TERMS
+        ).strip()
+    )
+
     # 1. Title + full skill matrix (all groups AND-ed) — the precision query.
     add([title_group], or_groups, seniority)
     # 2. Title + each skill group separately (more recall, still scoped).
     for group in or_groups:
         add([title_group], [group], seniority)
     # 3. Seniority + full skill matrix (title omitted — headline may differ).
-    add([seniority] if seniority else [], or_groups)
-    # 4. First skill group (broad net, no title).
-    for group in or_groups[:1]:
-        add([], [group])
+    #    Only when the title is generic: with a distinctive title, a bare
+    #    "Senior AND <skills>" query matches senior people in adjacent roles.
+    if not title_is_distinctive:
+        add([seniority] if seniority else [], or_groups)
+    # 4. First skill group (broad net, no title). Same gate — a title-less
+    #    skills+location query is the classic false-positive generator, so it is
+    #    reserved for generic titles that have nothing else to search on.
+    if not title_is_distinctive:
+        for group in or_groups[:1]:
+            add([], [group])
     # 5. Title + seniority (broadest, title-scoped).
     add([title_group], [], seniority)
     # 6. Ask-flavoured variants: action verb + role noun, so bios describing
-    #    the work match even when the exact title differs. When the title is
-    #    entirely generic there is no noun to build on, so fall back to the
-    #    strongest single skill rather than emitting a bare verb.
+    #    the work match even when the exact title differs. These are a RECALL
+    #    bet, and they only pay off when the title is generic ("Engineer") and
+    #    the structured title queries have little to grip. For a distinctive
+    #    title like "Senior Machine Learning Engineer" they produced actively
+    #    harmful queries — ``"build" AND "senior machine learning"`` matches any
+    #    profile that happens to contain both fragments, with no seniority lock,
+    #    no skill filter and no role noun. That is exactly the junk the user's
+    #    own gold-standard query avoids, so we skip ask-cores whenever the title
+    #    already carries a distinctive (non-generic) noun.
     ask_noun = " ".join(
         w for w in parsed.title.lower().split() if w.lower() not in GENERIC_ROLE_TERMS
     ).strip()
-    ask_term = _escape_term(ask_noun) if ask_noun else (singles[0] if singles else "")
-    if ask_term:
-        for verb in ASK_VERBS[:4]:
-            add([f'"{verb}"', ask_term], [], seniority, into=ask_cores)
+    if not ask_noun:
+        ask_term = singles[0] if singles else ""
+        if ask_term:
+            for verb in ASK_VERBS[:4]:
+                add([f'"{verb}"', ask_term], [], seniority, into=ask_cores)
 
     def assemble(extra: list[tuple[int, str]], limit: int) -> list[str]:
         """Fit each core against ``extra`` and keep the first ``limit`` distinct.
@@ -1188,6 +1458,7 @@ def _heuristic_parse(raw_text: str) -> ParsedJob:
         title=title,
         seniority=seniority,
         skills=skills,
+        inferred_skills=_infer_skills(title, skills),
         years_experience=years,
         location_constraints=location,
         location_strategy=_location_strategy(location),
@@ -1260,28 +1531,45 @@ async def parse_job_description(raw_text: str) -> ParsedJob:
     """Parse a JD. Prefers LLM, falls back to the rule-based parser."""
     llm_result = await chat_json(_SYSTEM_PROMPT, raw_text[:12000])
     if llm_result and llm_result.get("title"):
+        title = _strip_title_noise(str(llm_result["title"]))
+        stated = _coerce_skill_map(llm_result.get("skills", {}))
+        # The LLM is asked to complete a thin JD via "inferred_skills". Trust it
+        # when it does, but never let inference restate a stated skill, and fall
+        # back to the offline role hints if the model returned nothing for a JD
+        # that is genuinely thin — so completion happens on either path.
+        inferred = _dedupe_inferred(
+            stated, _coerce_skill_map(llm_result.get("inferred_skills", {}))
+        )
+        if not inferred:
+            inferred = _infer_skills(title, stated)
         parsed = ParsedJob(
-            title=str(llm_result["title"]),
+            # Strip filler adjectives here too: the LLM echoes the JD's phrasing,
+            # so "an experienced Senior ML Engineer" comes back with the same
+            # leading noise the heuristic path fixes. Both paths must produce the
+            # same clean, seniority-led title or the builder's variants diverge.
+            title=title,
             seniority=llm_result.get("seniority"),
-            skills=llm_result.get("skills", {}),
+            skills=stated,
+            inferred_skills=inferred,
             years_experience=llm_result.get("years_experience"),
             location_constraints=llm_result.get("location_constraints"),
             location_strategy=_location_strategy(llm_result.get("location_constraints")),
             keywords=[str(k) for k in llm_result.get("keywords", [])],
             exclusions=[str(e) for e in llm_result.get("exclusions", [])],
         )
-        llm_queries = llm_result.get("boolean_queries") or []
-        # Dedupe after fitting: two LLM queries that differ only in a clause the
-        # budget removes are the same search run twice.
-        fitted: list[str] = []
-        for q in llm_queries:
-            trimmed = fit_external_query(str(q))
-            if trimmed and trimmed not in fitted:
-                fitted.append(trimmed)
-        # Always run the builder: it owns the Tier-2 cascade, which is never in
-        # the LLM's answer, and it supplies Tier 1 when the LLM gave us nothing.
-        built = _build_boolean_queries(parsed)
-        parsed.xray_queries = fitted or built
+        # Query ASSEMBLY stays with the deterministic builder even when the LLM
+        # parsed the JD. The model reliably extracts the *fields* (title, skills,
+        # seniority, location), but its hand-written Boolean strings are the
+        # source of the "60% junk": query to query it drops the seniority prefix
+        # ("Machine Learning Engineer" instead of "Senior Machine Learning
+        # Engineer", so mid/junior profiles flood in), omits the location bucket,
+        # and forgets the -intitle:"jobs" guard that keeps job *listings* out of
+        # a people search. The builder's output is seniority-locked, location-
+        # cascaded, budget-fitted and unit-tested — so it, not the LLM's prose,
+        # is what reaches Google. (The LLM's own ``boolean_queries`` are parsed
+        # but intentionally not served; ``fit_external_query`` remains for any
+        # caller that opts back into external strings.)
+        parsed.xray_queries = _build_boolean_queries(parsed)
         return parsed
 
     logger.info("jd_parser: LLM unavailable or failed — using rule-based parser")

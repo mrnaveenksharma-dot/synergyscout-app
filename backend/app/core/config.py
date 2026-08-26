@@ -79,6 +79,16 @@ class Settings(BaseSettings):
     # SERP fallback for X-Ray when Serper quota is exhausted
     brightdata_api_key: str | None = None
 
+    # --- Contact discovery master switch ---
+    # Turns OFF all email/phone discovery: the people-data brokers (Apollo, PDL,
+    # Coresignal), Hunter's email finder, and the email-verification chain. When
+    # false (the default), the sourcing pipeline still finds and enriches
+    # candidates from LinkedIn (Exa), GitHub and the open web — it just never
+    # tries to find or verify a contact email. Outreach happens on LinkedIn via
+    # the browser extension instead. Flip to true to re-enable the old
+    # email-grabbing waterfall without touching code.
+    contact_discovery_enabled: bool = False
+
     # --- Outreach email (Resend) ---
     # Resend sends the outreach mail. It needs a domain you have verified in the
     # Resend dashboard: mail goes out as you@your-domain, not from a personal

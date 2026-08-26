@@ -3,13 +3,73 @@
 @tailwind utilities;
 
 :root {
-  --background: 0 0% 98%; /* #FAFBFC */
-  --foreground: 222 47% 11%;
+  /* Warm editorial design tokens — cream paper, evergreen accent, serif display */
+  --paper: 44 27% 97%;       /* #faf9f6 warmest background */
+  --canvas: 43 23% 94%;      /* #f3f1ec inset / page background */
+  --surface: 0 0% 100%;      /* white cards */
+  --ink: 34 15% 12%;         /* #221e19 primary text — warm near-black */
+  --ink-soft: 36 8% 33%;     /* #5c574f secondary text (ink-2) */
+  --ink-2: 36 8% 33%;        /* #5c574f */
+  --ink-3: 40 6% 53%;        /* #8f8a80 labels / captions */
+  --ink-4: 41 10% 69%;       /* #b7b2a7 faint text / placeholders */
+  --muted: 40 6% 53%;        /* #8f8a80 labels / captions */
+  --hairline: 41 22% 88%;    /* #e8e4db 1px borders (line) */
+  --line: 41 22% 88%;        /* #e8e4db */
+  --line-2: 39 24% 93%;      /* #f1eee8 faint divider */
+
+  /* Evergreen primary accent */
+  --accent: 161 36% 26%;     /* #2a5a4b deep evergreen */
+  --accent-ink: 161 39% 20%; /* #1f463a darker green (accent-2) */
+  --accent-2: 161 39% 20%;   /* #1f463a */
+  --accent-soft: 150 22% 93%;/* #e9f1ed tinted green background (accent-3) */
+  --accent-3: 150 22% 93%;   /* #e9f1ed */
+  --accent-4: 150 22% 86%;   /* #d3e3db */
+
+  /* Navigation sidebar — white surface with warm hairline */
+  --rail: 0 0% 100%;         /* white sidebar */
+  --rail-ink: 34 15% 12%;    /* dark warm text on sidebar */
+  --rail-muted: 40 6% 53%;   /* labels on sidebar */
+  --rail-hairline: 41 22% 88%;
+  --rail-active: 161 36% 26%;/* evergreen active accent */
+
+  --live: 152 55% 34%;       /* green — running / positive */
+
+  --background: var(--paper);
+  --foreground: var(--ink);
 }
 
 .dark {
-  --background: 217 33% 8%; /* #0F172A */
-  --foreground: 210 20% 98%;
+  /* Warm-dark evergreen variant */
+  --paper: 34 12% 9%;
+  --canvas: 34 12% 11%;
+  --surface: 34 12% 13%;
+  --ink: 44 20% 92%;
+  --ink-soft: 40 8% 68%;
+  --ink-2: 40 8% 68%;
+  --ink-3: 40 6% 52%;
+  --ink-4: 38 6% 40%;
+  --muted: 40 6% 52%;
+  --hairline: 34 10% 22%;
+  --line: 34 10% 22%;
+  --line-2: 34 10% 18%;
+
+  --accent: 158 40% 55%;
+  --accent-ink: 158 45% 65%;
+  --accent-2: 158 45% 65%;
+  --accent-soft: 160 25% 18%;
+  --accent-3: 160 25% 18%;
+  --accent-4: 160 22% 24%;
+
+  --rail: 34 12% 12%;
+  --rail-ink: 44 20% 88%;
+  --rail-muted: 40 6% 52%;
+  --rail-hairline: 34 10% 20%;
+  --rail-active: 158 40% 55%;
+
+  --live: 152 52% 46%;
+
+  --background: var(--paper);
+  --foreground: var(--ink);
 }
 
 html,
@@ -18,15 +78,22 @@ body {
 }
 
 body {
-  background-color: #fafbfc;
-  color: #0f172a;
+  background-color: hsl(var(--paper));
+  color: hsl(var(--ink));
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  font-feature-settings: "cv11", "ss01";
 }
 
-.dark body {
-  background-color: #0f172a;
-  color: #f1f5f9;
+/* Serif display face for headings / editorial accents */
+.font-serif {
+  font-family: var(--font-serif), ui-serif, Georgia, "Times New Roman", serif;
+}
+
+::selection {
+  background: hsl(150 22% 86%);
+  color: hsl(161 39% 20%);
 }
 
 /* Tabular numbers for data-dense tables */
@@ -34,16 +101,26 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Dotted paper texture behind the resume/profile sheet (candidate view) */
+.dot-paper {
+  background-image: radial-gradient(circle, #dcd7cc 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.dark .dot-paper {
+  background-image: radial-gradient(circle, hsl(34 10% 26%) 1px, transparent 1px);
+}
+
 /* Subtle focus rings */
 *:focus-visible {
-  outline: 2px solid rgb(91 122 157 / 0.55);
+  outline: 2px solid hsl(var(--ink) / 0.5);
   outline-offset: 1px;
 }
 
-/* Custom scrollbar */
+/* Custom scrollbar — warm neutral */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgb(148 163 184 / 0.4) transparent;
+  scrollbar-color: #d9d4c9 transparent;
 }
 
 *::-webkit-scrollbar {
@@ -56,25 +133,25 @@ body {
 }
 
 *::-webkit-scrollbar-thumb {
-  background-color: rgb(148 163 184 / 0.4);
-  border-radius: 8px;
+  background-color: #d9d4c9;
+  border-radius: 999px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background-color: rgb(148 163 184 / 0.6);
+  background-color: #c6c0b3;
 }
 
 /* cmdk command palette styling */
 [cmdk-root] {
-  @apply max-w-lg mx-auto overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900;
+  @apply max-w-lg mx-auto overflow-hidden rounded-xl border border-hairline bg-surface shadow-2xl;
 }
 
 [cmdk-input-wrapper] {
-  @apply flex items-center gap-2 border-b border-slate-200 px-4 dark:border-slate-700;
+  @apply flex items-center gap-2 border-b border-hairline px-4;
 }
 
 [cmdk-input] {
-  @apply h-12 w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 outline-none dark:text-slate-100;
+  @apply h-12 w-full bg-transparent text-sm text-ink placeholder:text-muted outline-none;
 }
 
 [cmdk-list] {
@@ -82,27 +159,27 @@ body {
 }
 
 [cmdk-item] {
-  @apply flex cursor-pointer select-none items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-800 dark:text-slate-200;
+  @apply flex cursor-pointer select-none items-center gap-3 rounded-lg px-3 py-2 text-sm text-ink-soft;
 }
 
 [cmdk-item][data-selected="true"] {
-  @apply bg-slate-100 dark:bg-slate-800;
+  @apply bg-accent-soft text-accent;
 }
 
 [cmdk-empty] {
-  @apply px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400;
+  @apply px-4 py-6 text-center text-sm text-muted;
 }
 
 [cmdk-group-heading] {
-  @apply px-3 pb-1 pt-3 text-xs font-medium uppercase tracking-wider text-slate-400 dark:text-slate-500;
+  @apply px-3 pb-1 pt-3 text-xs font-medium uppercase tracking-wider text-muted;
 }
 
 [cmdk-separator] {
-  @apply mx-2 my-1 h-px bg-slate-200 dark:bg-slate-700;
+  @apply mx-2 my-1 h-px bg-hairline;
 }
 
 [cmdk-footer] {
-  @apply flex items-center gap-4 border-t border-slate-200 px-4 py-2 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400;
+  @apply flex items-center gap-4 border-t border-hairline px-4 py-2 text-xs text-muted;
 }
 
 /* Keyframe for terminal cursor blink */
@@ -162,4 +239,20 @@ body {
 
 .animate-toast-in {
   animation: toast-in 0.18s ease-out;
+}
+
+/* Editorial entrance animation */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rise-in {
+  animation: rise-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
 }

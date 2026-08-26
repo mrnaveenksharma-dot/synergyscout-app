@@ -48,6 +48,11 @@ class CandidateProfile(Base):
     ai_summary: Mapped[str | None] = mapped_column(Text)
     fit_score: Mapped[float] = mapped_column(Float, default=0.0)
     fit_rationale: Mapped[str | None] = mapped_column(Text)
+    # A recruiter-ready briefing, JSON-shaped so the drawer can render sections
+    # (overview, strengths, skills to verify, suggested screening questions)
+    # without parsing prose. Generated JD-aware at profiling time; nullable for
+    # candidates profiled before it existed or when no LLM is configured.
+    ai_briefing: Mapped[dict | None] = mapped_column(JSONB)
 
     # Semantic Search Embedding
     embedding = mapped_column(Vector(settings.embedding_dim), nullable=True)

@@ -88,7 +88,7 @@
   "86": ".bucket_breakdown",
   "87": "test_usage.py",
   "88": "get_db",
-  "89": "test_one_failing_query_does_not_lose_the_others",
+  "89": "FastAPI",
   "90": "test_jd_parser.py",
   "91": "0001_initial_schema.py",
   "92": "0002_app_settings.py",
@@ -105,7 +105,7 @@
   "103": "0013_outreach_events.py",
   "104": "get_db",
   "105": "test_normalizer.py",
-  "106": "test_the_same_person_from_two_queries_is_one_record",
+  "106": "._dedupe_records",
   "107": "test_prescreen_is_the_name_the_pipeline_imports",
   "108": "page.tsx",
   "109": "next.config.mjs",
@@ -124,5 +124,10 @@
   "122": "__init__.py",
   "123": "__init__.py",
   "124": "next-env.d.ts",
-  "125": "synergyscout-backend"
+  "125": "synergyscout-backend",
+  "126": "send_candidate_outreach",
+  "127": "0014_outreach_enrollments.py",
+  "128": "test_job_pipeline.py",
+  "129": "github_username",
+  "130": "cosine_similarity"
 }

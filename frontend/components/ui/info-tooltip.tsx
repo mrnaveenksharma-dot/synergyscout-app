@@ -39,7 +39,7 @@ function TooltipField({
       <div
         className={cn(
           "text-[10px] font-semibold uppercase tracking-wide",
-          tone === "amber" ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-slate-500",
+          tone === "amber" ? "text-amber-600 dark:text-amber-400" : "text-muted",
         )}
       >
         {label}
@@ -49,7 +49,7 @@ function TooltipField({
           "text-xs leading-relaxed",
           tone === "amber"
             ? "text-amber-700 dark:text-amber-400"
-            : "text-slate-600 dark:text-slate-300",
+            : "text-ink-soft",
         )}
       >
         {children}
@@ -67,7 +67,7 @@ export function InfoTooltip({ content, className }: InfoTooltipProps) {
             type="button"
             aria-label={`More about ${content.title}`}
             className={cn(
-              "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-light/60 dark:hover:bg-slate-800 dark:hover:text-brand-light",
+              "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-canvas hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 dark:hover:bg-canvas dark:hover:text-accent",
               className,
             )}
           >
@@ -76,7 +76,7 @@ export function InfoTooltip({ content, className }: InfoTooltipProps) {
         </TooltipTrigger>
         <TooltipContent side="right" align="start" className="w-72 p-3.5">
           <div className="space-y-2.5">
-            <div className="text-sm font-semibold text-slate-900 dark:text-white">
+            <div className="text-sm font-semibold text-ink">
               {content.title}
             </div>
             <TooltipField label="What is it">{content.purpose}</TooltipField>
@@ -92,7 +92,7 @@ export function InfoTooltip({ content, className }: InfoTooltipProps) {
                       href={content.getKey.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-0.5 font-medium text-brand underline decoration-dotted hover:text-brand-light dark:text-brand-light"
+                      className="inline-flex items-center gap-0.5 font-medium text-accent underline decoration-dotted hover:text-accent dark:text-accent"
                     >
                       {new URL(content.getKey.url).hostname}
                       <ExternalLink className="h-2.5 w-2.5" />

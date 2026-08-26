@@ -13,7 +13,7 @@ export function Toaster() {
       {toasts.map((t) => (
         <div
           key={t.id}
-          className="animate-toast-in pointer-events-auto flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 shadow-popover dark:border-slate-700 dark:bg-slate-900"
+          className="animate-toast-in pointer-events-auto flex items-start gap-2.5 rounded-lg border border-line bg-surface p-3 shadow-popover dark:border-line dark:bg-surface"
           role="status"
         >
           {t.tone === "success" && (
@@ -23,14 +23,14 @@ export function Toaster() {
             <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
           )}
           {(!t.tone || t.tone === "default") && (
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand dark:text-brand-light" />
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
           )}
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+            <div className="text-sm font-medium text-ink">
               {t.title}
             </div>
             {t.description && (
-              <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              <div className="mt-0.5 text-xs text-ink-soft">
                 {t.description}
               </div>
             )}
@@ -38,7 +38,7 @@ export function Toaster() {
           <button
             type="button"
             onClick={() => dismiss(t.id)}
-            className="shrink-0 rounded p-0.5 text-slate-400 transition-colors hover:text-slate-600 dark:hover:text-slate-200"
+            className="shrink-0 rounded p-0.5 text-muted transition-colors hover:text-ink-soft dark:hover:text-muted"
             aria-label="Dismiss notification"
           >
             <X className="h-3.5 w-3.5" />

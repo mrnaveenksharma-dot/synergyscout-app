@@ -20,7 +20,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.urls import canonical_url, dedupe_keys, github_username, linkedin_slug
+from app.core.urls import (
+    canonical_url,
+    dedupe_keys,
+    github_username,
+    is_linkedin_non_profile,
+    linkedin_slug,
+)
 from app.models import CandidateProfile, ContactInfo, JobCandidate, JobDescription
 from app.services import (
     github_source,
@@ -35,6 +41,8 @@ from app.services import (
     xray,
 )
 from app.services.fetcher import open_shared_crawler, route_and_fetch_profile
+from app.services.linkedin_profile import parse_profile_via_llm
+from app.services.outreach_priority import compute_outreach_priority
 from app.services.location import matches_location
 from app.services.providers import people_search
 
@@ -96,6 +104,79 @@ def _has_identity(candidate_obj: dict[str, Any]) -> bool:
     return bool(dedupe_keys(candidate_obj))
 
 
+# --------------------------------------------------------------------------
+# Sourcing trail (#29)
+# --------------------------------------------------------------------------
+# "Against each profile sourced, I want to know very briefly what was involved
+# in getting the profile." Three plain-language lines, built from facts the
+# pipeline already computed: how they were searched for, how the profile body
+# was fetched, and how (if at all) their email was found. Stored on the
+# candidate's ``raw_data`` so the profile view can show it (#30). Kept short and
+# human — this is for the user reading a card, not for machines.
+
+#: Free vs paid, by fetcher source. A LinkedIn body comes through the paid Exa
+#: fetch; GitHub and open-web crawls (crawl4ai) cost nothing; a people-provider
+#: record was already paid for at discovery and carries no separate body fetch.
+_FETCH_LABELS: dict[str, str] = {
+    "EXA": "LinkedIn profile fetched via Exa (paid)",
+    "EXA_SEARCH": "LinkedIn profile fetched via Exa (paid)",
+    "LINKEDIN": "LinkedIn profile fetched via Exa (paid)",
+    "CRAWL4AI": "public web page read for free",
+    "GITHUB": "GitHub profile read for free",
+    "CAMOUFOX": "public web page read for free",
+}
+
+
+def _build_sourcing_trail(
+    record: dict[str, Any],
+    fetcher_source: str,
+    resolved: dict[str, Any],
+) -> dict[str, Any]:
+    """A brief, human-readable account of how one profile was obtained (#29).
+
+    Returns a small dict with a ``search``, a ``fetch`` and a ``contact`` line
+    plus the raw flags behind them, so the profile card can show "found on the
+    free pass, read for free, email confirmed" without the reader needing to
+    know what Exa or a waterfall is.
+    """
+    people_record = record.get("people_record")
+    search_paid = bool(record.get("search_paid"))
+
+    if people_record:
+        search = "found via a people-data provider (paid)"
+        fetch = "profile came pre-filled from the provider — no separate fetch"
+    else:
+        search = (
+            "found by paid search after the free pass came up short"
+            if search_paid
+            else "found on the free search pass"
+        )
+        fetch = _FETCH_LABELS.get(fetcher_source, "profile fetched")
+
+    status = resolved.get("status")
+    if status == "RESOLVED":
+        method = resolved.get("source_method") or ""
+        verified = bool(resolved.get("verified"))
+        if verified:
+            contact = "email found and confirmed deliverable"
+        elif method in ("REGEX", "GITHUB_COMMIT"):
+            contact = "email taken from their own public profile"
+        else:
+            contact = "a likely email was guessed but not confirmed"
+    else:
+        contact = "no email found"
+
+    return {
+        "search": search,
+        "fetch": fetch,
+        "contact": contact,
+        "search_paid": search_paid,
+        "fetch_source": fetcher_source,
+        "contact_method": resolved.get("source_method"),
+        "contact_verified": bool(resolved.get("verified")),
+    }
+
+
 class Pipeline:
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -142,13 +223,25 @@ class Pipeline:
             parsed = await jd_parser.parse_job_description(job.raw_text)
             job.title = parsed.title
             job.parsed_skills = parsed.skills
+            # A re-run may have had the recruiter edit the inferred skills on the
+            # job page (removing wrong guesses). Those live in job.inferred_skills;
+            # a fresh parse would clobber them, so prefer what is already on the
+            # record and only seed from the parse when the job has none yet.
+            if job.inferred_skills:
+                parsed.inferred_skills = job.inferred_skills
+            else:
+                job.inferred_skills = parsed.inferred_skills
             # User-entered location wins; only fall back to the JD's own guess.
             if job.location_constraints:
                 parsed.location_constraints = job.location_constraints
                 parsed.location_strategy = jd_parser._location_strategy(job.location_constraints)
-                parsed.xray_queries = jd_parser._build_boolean_queries(parsed)
             else:
                 job.location_constraints = parsed.location_constraints
+            # Rebuild unconditionally: the queries first built inside
+            # parse_job_description may predate the reconciled inferred_skills
+            # and/or the user-entered location above, so assemble once here from
+            # the final field set.
+            parsed.xray_queries = jd_parser._build_boolean_queries(parsed)
             job.generated_xray_queries = parsed.xray_queries
             job.boolean_buckets = parsed.bucket_breakdown()
             await self.session.flush()
@@ -164,9 +257,13 @@ class Pipeline:
             pooled_keys, internal_count = await self._source_internal_pool(job, parsed)
             external_target = self._external_target(internal_count)
 
-            urls = await self._discover_candidates(parsed, min_target=external_target)
+            # 2b. FREE PASS (#27/#28). Discover using only the free no-key search
+            # engine and free sources — no paid SERP, no people-data providers.
+            urls = await self._discover_candidates(
+                parsed, min_target=external_target, paid=False
+            )
 
-            # 2b. Seen-URL ledger (4.10a). Drop anyone a previous run of THIS job
+            # 2c. Seen-URL ledger (4.10a). Drop anyone a previous run of THIS job
             # already discovered, so a re-run pays one index lookup per repeat
             # instead of a fetch + summary + embedding. The genuinely new URLs are
             # recorded against this run. Records with no usable URL are kept.
@@ -178,7 +275,40 @@ class Pipeline:
             # 3-6. Profile each candidate — skipping anyone the internal pool
             # already attached, so we don't pay to rediscover them.
             self._fetch_failures = 0
-            await self._profile_candidates(job, parsed, urls, exclude_keys=pooled_keys)
+            cleared = await self._profile_candidates(
+                job, parsed, urls, exclude_keys=pooled_keys
+            )
+
+            # 3b. ESCALATION GATE (#28). "Free results aren't good enough" means:
+            # after the free pass is scored, fewer than the target number of
+            # candidates have cleared the fit bar (internal_pool_min_fit). Only
+            # then do we spend money — and only on the shortfall. The pool hits
+            # already count toward the target, so a run that recycled enough good
+            # people never escalates.
+            good_enough = internal_count + cleared
+            if good_enough < settings.linkedin_min_target:
+                shortfall = settings.linkedin_min_target - good_enough
+                logger.info(
+                    "escalation: free pass produced %d of %d good candidates "
+                    "(pool=%d, free=%d) — escalating to paid for the shortfall of %d",
+                    good_enough,
+                    settings.linkedin_min_target,
+                    internal_count,
+                    cleared,
+                    shortfall,
+                )
+                paid_urls = await self._discover_candidates(
+                    parsed, min_target=shortfall, paid=True
+                )
+                paid_urls, paid_seen_skipped = await run_records.filter_unseen(
+                    self.session, job_id, paid_urls, run_id=run.id
+                )
+                seen_skipped += paid_seen_skipped
+                cleared += await self._profile_candidates(
+                    job, parsed, paid_urls, exclude_keys=pooled_keys
+                )
+                urls = [*urls, *paid_urls]
+
             if self._fetch_failures:
                 logger.info(
                     "job %s: %d of %d discovered profiles produced no data and were skipped",
@@ -350,12 +480,25 @@ class Pipeline:
         return max(base - internal_count, floor)
 
     async def _discover_candidates(
-        self, parsed: jd_parser.ParsedJob, *, min_target: int | None = None
+        self,
+        parsed: jd_parser.ParsedJob,
+        *,
+        min_target: int | None = None,
+        paid: bool = False,
     ) -> list[dict[str, Any]]:
         """LinkedIn-first discovery with GitHub/open-web fallback.
 
-        Phase 1 — LinkedIn primary: LinkedIn-scoped X-Ray queries + people-data
-        providers (Apollo/PDL/Coresignal) that return LinkedIn-sourced profiles.
+        Free-first (#27/#28). The default pass (``paid=False``) uses only the
+        free no-key search engine and free sources: free-engine X-Ray discovery
+        plus GitHub and open-web results that crawl4ai can fetch for nothing. The
+        paid people-data providers (Apollo/PDL/Coresignal) are held back.
+
+        The escalation pass (``paid=True``), run by ``run()`` only when the free
+        pass comes up short, unlocks the paid SERP engines (Serper/Exa) and the
+        people-data providers.
+
+        Phase 1 — LinkedIn primary: LinkedIn-scoped X-Ray queries + (paid only)
+        people-data providers that return LinkedIn-sourced profiles.
         Phase 2 — Fallback: only if LinkedIn yields fewer than ``min_target``
         unique candidates, add GitHub search and open-web X-Ray results to top up
         the pool. ``min_target`` defaults to ``settings.linkedin_min_target`` but
@@ -375,6 +518,7 @@ class Pipeline:
             parsed.xray_queries,
             scope="linkedin",
             limit=settings.linkedin_xray_queries,
+            paid=paid,
         )
         if len(linkedin_xray) < target and parsed.xray_queries_tier2:
             logger.info(
@@ -386,55 +530,58 @@ class Pipeline:
                 parsed.xray_queries_tier2,
                 scope="linkedin",
                 limit=settings.fallback_xray_queries,
+                paid=paid,
             )
             linkedin_xray = self._dedupe_records([*linkedin_xray, *tier2])
 
         # People-data providers return direct LinkedIn-sourced candidates
         # (name, headline, company, sometimes email) without touching the
-        # LinkedIn login wall.
+        # LinkedIn login wall. They bill per call, so the free pass skips them
+        # entirely — they are part of the paid escalation tier (#28).
         people_results: list[dict[str, Any]] = []
         seen_people: set[str] = set()
-        # A4: one query per skill *group*, not one blob of the first six skills.
-        # `" ".join(skills[:6])` sent "Python FastAPI Django AWS Docker Kubernetes"
-        # as a single keyword string, which asks the provider for someone who
-        # matches all six at once — a description of almost nobody — and spent the
-        # whole per-run limit finding out. The groups come from the JD's own skill
-        # matrix, where interchangeable skills already sit together, so each query
-        # describes a real person.
-        queries = self._people_queries(parsed, skills)
-        per_query = max(settings.people_max_results // max(len(queries), 1), 5)
-        for keyword in queries:
-            try:
-                people = await people_search(
-                    keyword,
-                    location=parsed.location_constraints,
-                    limit=per_query,
-                )
-            except Exception as exc:  # pragma: no cover - provider degrades gracefully
-                logger.warning("people-provider sourcing failed for %r: %s", keyword, exc)
-                continue
-            new = 0
-            for p in people:
-                url = p.get("linkedin_url") or p.get("source_url")
-                key = canonical_url(url) or ""
-                if key and key in seen_people:
+        if paid:
+            # A4: one query per skill *group*, not one blob of the first six
+            # skills. `" ".join(skills[:6])` sent six technologies as one keyword
+            # string, which asks the provider for someone who matches all six at
+            # once — a description of almost nobody — and spent the whole per-run
+            # limit finding out. The groups come from the JD's own skill matrix,
+            # where interchangeable skills already sit together, so each query
+            # describes a real person.
+            queries = self._people_queries(parsed, skills)
+            per_query = max(settings.people_max_results // max(len(queries), 1), 5)
+            for keyword in queries:
+                try:
+                    people = await people_search(
+                        keyword,
+                        location=parsed.location_constraints,
+                        limit=per_query,
+                    )
+                except Exception as exc:  # pragma: no cover - provider degrades gracefully
+                    logger.warning("people-provider sourcing failed for %r: %s", keyword, exc)
                     continue
-                if key:
-                    seen_people.add(key)
-                people_results.append(
-                    {
-                        "url": url,
-                        "source": p.get("source", "PEOPLE"),
-                        "people_record": p,
-                    }
+                new = 0
+                for p in people:
+                    url = p.get("linkedin_url") or p.get("source_url")
+                    key = canonical_url(url) or ""
+                    if key and key in seen_people:
+                        continue
+                    if key:
+                        seen_people.add(key)
+                    people_results.append(
+                        {
+                            "url": url,
+                            "source": p.get("source", "PEOPLE"),
+                            "people_record": p,
+                        }
+                    )
+                    new += 1
+                logger.info(
+                    "people[%r]: %d results, %d new", keyword[:80], len(people), new
                 )
-                new += 1
-            logger.info(
-                "people[%r]: %d results, %d new", keyword[:80], len(people), new
-            )
-            if len(people_results) >= settings.people_max_results:
-                break
-        people_results = people_results[: settings.people_max_results]
+                if len(people_results) >= settings.people_max_results:
+                    break
+            people_results = people_results[: settings.people_max_results]
 
         linkedin_records = self._dedupe_records([*linkedin_xray, *people_results])
         logger.info("discovery: %d LinkedIn candidates (target %d)", len(linkedin_records), target)
@@ -474,10 +621,18 @@ class Pipeline:
                 parsed.xray_queries,
                 scope="open",
                 limit=settings.fallback_xray_queries,
+                paid=paid,
             )
             fallback_records = self._dedupe_records([*gh_results, *open_web])
 
         merged = [*linkedin_records, *fallback_records]
+        # Sourcing trail (#29): stamp every record with the tier it came from, so
+        # the profile card can later say "found on the free pass" vs "found only
+        # after escalating to paid search". The flag is the pass this discovery
+        # ran under, not a per-provider fact — the same record shape is used by
+        # both passes, and this is the one bit that distinguishes them.
+        for record in merged:
+            record["search_paid"] = paid
         logger.info("discovery: %d unique candidates (linkedin=%d fallback=%d)", len(merged), len(linkedin_records), len(fallback_records))
         return merged
 
@@ -529,6 +684,12 @@ class Pipeline:
             canonical = canonical_url(url)
             if not canonical:
                 continue
+            # A LinkedIn post/job/company page is content, not a person: dropping
+            # it here keeps it out of every downstream step (fetch, normalise,
+            # insert). One such record ("Mrinal K.'s Post") had its whole post
+            # body land in the location field and crashed the run on insert.
+            if is_linkedin_non_profile(canonical):
+                continue
             slug = linkedin_slug(canonical)
             user = github_username(canonical)
             if slug:
@@ -554,7 +715,13 @@ class Pipeline:
         records: list[dict[str, Any]],
         *,
         exclude_keys: set[str] | None = None,
-    ) -> None:
+    ) -> int:
+        """Profile discovered candidates; return how many cleared the fit bar.
+
+        The return value (candidates whose fit score reached
+        ``settings.internal_pool_min_fit``) is what the free-first escalation gate
+        in ``run()`` reads to decide whether the free pass was good enough (#28).
+        """
         # Drop anyone the internal-pool stage already attached (4.1), so a person
         # found for free is not then rediscovered and paid for. Records are keyed
         # the same way the pool attaches them — LinkedIn slug / GitHub username /
@@ -601,6 +768,7 @@ class Pipeline:
         concurrency = max(settings.pipeline_concurrency, 1)
         paid_fetches = 0
         profiled = 0
+        cleared = 0
         skipped_by_budget = 0
 
         total = min(len(records), candidate_cap)
@@ -676,13 +844,12 @@ class Pipeline:
                         for p in surviving
                     )
                 )
-
-                # Serial database writes — one connection, one task at a time.
-                for prep, (cand_embedding, cand_semantic), summary in zip(
-                    surviving, embeddings, summaries
-                ):
-                    candidate_obj = prep["candidate_obj"]
-                    fit_score = scorer.compute_fit_score_semantic(
+                # Score first (needed for the rationale), then generate the
+                # client-ready rationale for each survivor concurrently. Without
+                # this the fit_rationale column was never written, so the drawer
+                # always showed an empty "—".
+                fit_scores = [
+                    scorer.compute_fit_score_semantic(
                         parsed.skills,
                         prep["embed_text"] or skills_text,
                         jd_embedding,
@@ -691,11 +858,77 @@ class Pipeline:
                         required_seniority=parsed.seniority,
                         required_years=parsed.years_experience,
                     )
+                    for prep, (cand_embedding, cand_semantic) in zip(
+                        surviving, embeddings
+                    )
+                ]
+                rationales = await asyncio.gather(
+                    *(
+                        scorer.generate_rationale(
+                            prep["embed_text"],
+                            prep["candidate_obj"]["full_name"],
+                            parsed.skills,
+                            fit_score,
+                        )
+                        for prep, fit_score in zip(surviving, fit_scores)
+                    )
+                )
+                # Rich, JD-aware briefing for the profile drawer (overview,
+                # strengths, skills to verify, screening questions). Generated
+                # alongside the summary/rationale so opening a candidate needs no
+                # extra LLM round trip; falls back to None (UI shows the summary).
+                briefings = await asyncio.gather(
+                    *(
+                        scorer.generate_briefing(
+                            prep["embed_text"],
+                            prep["candidate_obj"]["full_name"],
+                            parsed.skills,
+                            fit_score,
+                            job_title=job.title,
+                            seniority=parsed.seniority,
+                        )
+                        for prep, fit_score in zip(surviving, fit_scores)
+                    )
+                )
+
+                # Serial database writes — one connection, one task at a time.
+                for (
+                    prep,
+                    (cand_embedding, cand_semantic),
+                    summary,
+                    fit_score,
+                    rationale,
+                    briefing,
+                ) in zip(
+                    surviving,
+                    embeddings,
+                    summaries,
+                    fit_scores,
+                    rationales,
+                    briefings,
+                ):
+                    candidate_obj = prep["candidate_obj"]
                     profile = await self._upsert_candidate(candidate_obj)
                     profile.fit_score = fit_score
                     profile.ai_summary = summary
+                    profile.fit_rationale = rationale
+                    profile.ai_briefing = briefing
                     profile.embedding = cand_embedding
                     profile.embedding_is_semantic = cand_semantic
+                    # Sourcing trail (#29): record briefly how this profile was
+                    # obtained, on the JSONB blob the profile view reads (#30).
+                    # A dict-copy reassignment, not in-place mutation, because
+                    # SQLAlchemy does not track mutations inside a JSONB dict.
+                    li_profile = candidate_obj.get("linkedin_profile") or {}
+                    profile.raw_data = {
+                        **(profile.raw_data or {}),
+                        "sourcing_trail": prep["sourcing_trail"],
+                        # Who to reach out to next: a 0-100 receptiveness score
+                        # plus tier + reason, derived from the parsed profile
+                        # (open-to-work banner, tenure, cadence, gaps). Stored
+                        # here so the profile view shows it without recomputing.
+                        "outreach_priority": compute_outreach_priority(li_profile),
+                    }
                     await talent_pool.classify_profile(
                         self.session, profile, cards=cards
                     )
@@ -703,6 +936,8 @@ class Pipeline:
                         await self._upsert_contact(profile, prep["resolved"])
                     await self._link_job(job, profile, prep["source"], fit_score)
                     profiled += 1
+                    if fit_score >= settings.internal_pool_min_fit:
+                        cleared += 1
 
                 await self._set_progress(
                     job, min(35 + int(idx / max(total, 1) * 60), 99)
@@ -724,6 +959,7 @@ class Pipeline:
                 paid_fetches,
                 skipped_by_budget,
             )
+        return cleared
 
     async def _jd_embedding(
         self, job: JobDescription, skills_text: str
@@ -806,12 +1042,29 @@ class Pipeline:
             )
             return None
 
+        # Structured-profile parity (#31). LinkedIn text is parsed from its fixed
+        # markdown shape inside the normalizer; every other source (crawl4ai,
+        # open-web, camoufox) has no such shape, so without this its profile card
+        # would show a name and nothing else while a paid LinkedIn hit for the
+        # same person shows skills and experience. The LLM extractor gives the
+        # free text the same structured fields. Skipped for LinkedIn (parsed
+        # differently) and when there is no text to parse.
+        structured_profile: dict[str, Any] | None = None
+        if (
+            raw_content.strip()
+            and not normalizer.is_linkedin_source(
+                source=fetcher_source, url=url, people_record=people_record
+            )
+        ):
+            structured_profile = await parse_profile_via_llm(raw_content)
+
         candidate_obj = normalizer.normalize_candidate(
             raw_content=raw_content,
             source=fetcher_source,
             url=url,
             github_profile=github_profile,
             people_record=people_record,
+            structured_profile=structured_profile,
         )
 
         # A row with no name is not a candidate. The normalizer falls back to the
@@ -856,6 +1109,9 @@ class Pipeline:
             "candidate_obj": candidate_obj,
             "resolved": resolved,
             "embed_text": embed_text,
+            "sourcing_trail": _build_sourcing_trail(
+                record, fetcher_source, resolved
+            ),
         }
 
     @staticmethod

@@ -14,10 +14,10 @@ interface MetricCardProps {
 }
 
 const accents = {
-  brand: "text-brand dark:text-brand-light bg-brand-light/10",
+  brand: "text-accent bg-accent-soft",
   emerald: "text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-500/10",
   amber: "text-amber-600 bg-amber-50 dark:text-amber-400 dark:bg-amber-500/10",
-  blue: "text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-500/10",
+  blue: "text-accent bg-accent-soft",
 };
 
 export function MetricCard({
@@ -30,20 +30,20 @@ export function MetricCard({
 }: MetricCardProps) {
   const positive = delta?.positive ?? true;
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-card dark:border-slate-800 dark:bg-slate-900">
+    <div className="rounded-xl border border-line bg-surface p-4 shadow-card transition-shadow hover:shadow-card-hover">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+          <div className="text-[13px] font-medium text-ink-soft">
             {label}
           </div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="font-mono text-[26px] font-semibold leading-none tabular-nums text-slate-900 dark:text-white">
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-[28px] font-semibold leading-none tracking-tight tabular-nums text-ink">
               {value}
             </span>
             {delta && (
               <span
                 className={cn(
-                  "inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium tabular-nums",
+                  "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
                   positive
                     ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400"
                     : "bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-400",

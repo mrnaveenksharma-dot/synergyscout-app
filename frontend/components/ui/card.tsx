@@ -5,12 +5,13 @@ import { cn } from "@/lib/utils";
 
 export const Card = React.forwardRef<
   HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement>
->(({ className, ...props }, ref) => (
+  React.HTMLAttributes<HTMLDivElement> & { interactive?: boolean }
+>(({ className, interactive, ...props }, ref) => (
   <div
     ref={ref}
     className={cn(
-      "rounded-lg border border-slate-200 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900",
+      "rounded-xl border border-line bg-surface shadow-card",
+      interactive && "transition-shadow hover:shadow-card-hover",
       className,
     )}
     {...props}
@@ -24,7 +25,7 @@ export const CardHeader = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("flex flex-col gap-1 border-b border-slate-100 p-5 dark:border-slate-800", className)}
+    className={cn("flex flex-col gap-1 border-b border-line p-5", className)}
     {...props}
   />
 ));
@@ -36,7 +37,7 @@ export const CardTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <h3
     ref={ref}
-    className={cn("text-sm font-semibold text-slate-900 dark:text-slate-100", className)}
+    className={cn("text-sm font-semibold text-ink", className)}
     {...props}
   />
 ));
@@ -48,7 +49,7 @@ export const CardDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <p
     ref={ref}
-    className={cn("text-xs text-slate-500 dark:text-slate-400", className)}
+    className={cn("text-xs text-ink-soft", className)}
     {...props}
   />
 ));

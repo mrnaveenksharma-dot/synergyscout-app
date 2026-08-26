@@ -21,6 +21,11 @@ class JobDescription(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     raw_text: Mapped[str] = mapped_column(Text, nullable=False)
     parsed_skills: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=dict)
+    # Skills the AI INFERRED to complete a thin JD, kept apart from the stated
+    # ``parsed_skills`` so the UI can label them "Added by Synergy Scout" and the
+    # recruiter can remove any wrong guess before the Boolean search runs. Same
+    # {category: [skills]} shape as ``parsed_skills``.
+    inferred_skills: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=dict)
     location_constraints: Mapped[str | None] = mapped_column(String(255))
     generated_xray_queries: Mapped[list[str] | None] = mapped_column(JSON, default=list)
     boolean_buckets: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=dict)
