@@ -425,7 +425,7 @@ class Pipeline:
             .where(CandidateProfile.embedding_is_semantic.is_(True))
             .where(CandidateProfile.id.not_in(already_linked))
             .order_by(CandidateProfile.embedding.cosine_distance(jd_embedding))
-            .limit(settings.internal_pool_max)
+            .limit(min(settings.internal_pool_max, job.target_candidates or settings.linkedin_min_target))
         )
         candidates = (await self.session.execute(stmt)).scalars().all()
 
