@@ -8,6 +8,7 @@ class JobCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=255)
     raw_text: str = Field(..., min_length=1)
     location_constraints: str = Field(..., min_length=1)
+    target_candidates: int = Field(default=20, ge=1, le=100)
 
 
 class JobRead(BaseModel):
@@ -16,6 +17,7 @@ class JobRead(BaseModel):
     id: str
     title: str
     location_constraints: str | None
+    target_candidates: int = 20
     status: str
     progress: int
     parsed_skills: dict[str, Any] | None = None
