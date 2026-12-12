@@ -29,6 +29,8 @@ def _clean_keys():
     from app.core.config import get_settings
 
     s = get_settings()
+    # These tests exercise provider routing; production keeps this opt-in.
+    s.contact_discovery_enabled = True
     for attr in ALL_KEYS:
         setattr(s, attr, None)
     yield
