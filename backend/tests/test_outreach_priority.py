@@ -1,13 +1,7 @@
 """Tests for outreach priority scoring and the open-to-work signal."""
 
-from app.services.linkedin_profile import (
-    _detect_open_to_work,
-    parse_linkedin_markdown,
-)
-from app.services.outreach_priority import (
-    compute_outreach_priority,
-    role_tenure_months,
-)
+from app.services.linkedin_profile import _detect_open_to_work, parse_linkedin_markdown
+from app.services.outreach_priority import compute_outreach_priority, role_tenure_months
 
 
 # --- open to work detection -------------------------------------------------
@@ -104,6 +98,7 @@ def test_settled_lifer_is_not_due():
         ],
     }
     out = compute_outreach_priority(profile)
+    assert any("Due for a move" in s for s in out["signals"])
     # 96 months >= 96-month typical stay, so still counts as due (edge). Ensure
     # a clear lifer (current shorter than typical) is NOT flagged:
     profile2 = {
