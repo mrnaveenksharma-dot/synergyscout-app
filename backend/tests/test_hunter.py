@@ -21,7 +21,9 @@ def _clean_cache():
 
 @pytest.fixture
 def _keyed(monkeypatch):
-    monkeypatch.setattr(get_settings(), "hunter_api_key", "hunter-key")
+    settings = get_settings()
+    monkeypatch.setattr(settings, "hunter_api_key", "hunter-key")
+    monkeypatch.setattr(settings, "contact_discovery_enabled", True)
 
 
 # --------------------------------------------------------------------------
