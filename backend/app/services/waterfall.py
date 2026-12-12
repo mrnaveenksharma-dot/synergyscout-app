@@ -34,8 +34,8 @@ from typing import Any
 
 import httpx
 
-from app.core.http import client_ctx
 from app.core.config import get_settings
+from app.core.http import client_ctx
 from app.services import hunter
 from app.services.providers import verify_email
 

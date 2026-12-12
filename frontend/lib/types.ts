@@ -35,6 +35,7 @@ export interface Job {
   id: string;
   title: string;
   location_constraints: string | null;
+  target_candidates?: number;
   status: JobStatus;
   progress: number;
   // Skills the recruiter actually wrote in the JD.
@@ -539,6 +540,7 @@ export interface CreateJobRequest {
   title: string;
   raw_text: string;
   location_constraints?: string;
+  target_candidates?: number;
 }
 
 export interface PatchCandidateRequest {
