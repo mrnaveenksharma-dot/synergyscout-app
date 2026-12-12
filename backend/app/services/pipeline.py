@@ -42,8 +42,8 @@ from app.services import (
 )
 from app.services.fetcher import open_shared_crawler, route_and_fetch_profile
 from app.services.linkedin_profile import parse_profile_via_llm
-from app.services.outreach_priority import compute_outreach_priority
 from app.services.location import matches_location
+from app.services.outreach_priority import compute_outreach_priority
 from app.services.providers import people_search
 
 logger = logging.getLogger(__name__)
