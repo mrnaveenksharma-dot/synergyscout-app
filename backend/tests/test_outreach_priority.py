@@ -1,7 +1,7 @@
 """Tests for outreach priority scoring and the open-to-work signal."""
 
-from app.services.linkedin_profile import _detect_open_to_work, parse_linkedin_markdown
 from app.services.outreach_priority import compute_outreach_priority, role_tenure_months
+from app.services.linkedin_profile import _detect_open_to_work, parse_linkedin_markdown
 
 
 # --- open to work detection -------------------------------------------------
