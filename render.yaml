@@ -9,7 +9,6 @@ services:
     branch: synergyscout-2.0
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
-    dockerCommand: "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port $PORT"
     healthCheckPath: /health
     autoDeployTrigger: checksPass
     envVars:
