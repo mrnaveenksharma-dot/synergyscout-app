@@ -9,7 +9,7 @@ services:
     branch: synergyscout-2.0
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
-    dockerCommand: "sh -c 'alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port $PORT'"
+    dockerCommand: "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port $PORT"
     healthCheckPath: /health
     autoDeployTrigger: checksPass
     envVars:
@@ -38,4 +38,4 @@ services:
       - key: CONTACT_DISCOVERY_ENABLED
         value: "false"
       - key: CORS_ORIGINS
-        value: '["https://synergyscout-app.vercel.app","https://synergyscout-9j2lqatni-mrnaveenksharma-2424s-projects.vercel.app"]'
+        value: '["https://synergyscout-app.vercel.app","https://synergyscout-8o99q1u76-mrnaveenksharma-2424s-projects.vercel.app"]'
