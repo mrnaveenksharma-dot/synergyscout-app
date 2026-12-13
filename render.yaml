@@ -1,0 +1,42 @@
+# Synergy Scout 2.0 API preview only.
+# This Blueprint is intentionally pinned to the non-production branch.
+services:
+  - type: web
+    name: synergyscout-api-2
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: synergyscout-2.0
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: "sh -c 'alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port $PORT'"
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    maxShutdownDelaySeconds: 120
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: EXA_API_KEY
+        sync: false
+      - key: SERPER_API_KEY
+        sync: false
+      - key: OPENAI_BASE_URL
+        value: https://openrouter.ai/api/v1
+      - key: OPENAI_CHAT_MODEL
+        value: openai/gpt-4o-mini
+      - key: EMBEDDING_MODEL
+        value: openai/text-embedding-3-small
+      - key: EMBEDDING_DIM
+        value: "1536"
+      - key: AUTH_DISABLED
+        value: "false"
+      - key: AUTH_COOKIE_SECURE
+        value: "true"
+      - key: KEY_TESTER_ALLOW_PRIVATE_ENDPOINTS
+        value: "false"
+      - key: CONTACT_DISCOVERY_ENABLED
+        value: "false"
+      - key: CORS_ORIGINS
+        value: '["https://synergyscout-app-git-syne-dbda63-mrnaveenksharma-2424s-projects.vercel.app"]'
