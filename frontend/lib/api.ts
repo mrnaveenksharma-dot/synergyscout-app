@@ -162,19 +162,11 @@ async function withMockFallback<T>(
     await simulateDelay();
     return mock();
   }
-  try {
-    return await request<T>(path, options);
-  } catch (err) {
-    // Never paper over "not signed in" with demo data: it would look like the
-    // app is working while every write is being rejected.
-    if (isAuthError(err)) throw err;
-    console.warn(
-      `[SynergyScout] API unreachable at ${resolveApiUrl()}, using demo data: ${path}`,
-      err,
-    );
-    await simulateDelay();
-    return mock();
-  }
+  // In live mode, an API/network error must stay visible. Silently replacing
+  // failed requests with sample candidates and fabricated dashboard metrics
+  // makes a disconnected production app look healthy. Sample data is available
+  // only when the recruiter explicitly enables Demo mode above.
+  return request<T>(path, options);
 }
 
 // ---- Authentication ----
