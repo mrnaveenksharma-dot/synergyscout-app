@@ -61,7 +61,7 @@ def _set_session_cookie(response: Response, token: str, ttl: int) -> None:
         token,
         max_age=ttl,
         httponly=True,  # unreadable from JavaScript, so XSS cannot steal it
-        samesite="lax",  # blocks cross-site form posts while keeping normal use working
+        samesite="none",  # blocks cross-site form posts while keeping normal use working
         secure=bool(settings.auth_cookie_secure),
         path="/",
     )

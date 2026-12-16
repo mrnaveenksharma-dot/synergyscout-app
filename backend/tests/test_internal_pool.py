@@ -168,19 +168,14 @@ async def test_pool_disabled_is_a_noop(
     assert (keys, count) == (set(), 0)
 
 
-async def test_external_target_drops_by_pool_yield_but_keeps_a_floor(
-    pipeline, monkeypatch
-):
+async def test_external_target_is_only_the_remaining_shortfall(pipeline, monkeypatch):
     monkeypatch.setattr(pipeline_module.settings, "linkedin_min_target", 20)
-    monkeypatch.setattr(pipeline_module.settings, "internal_pool_external_floor", 0.5)
 
-    # 8 from the pool -> ask externally for 12.
     assert pipeline._external_target(8) == 12
-    # A huge internal yield can't drive external discovery below the floor (10).
-    assert pipeline._external_target(100) == 10
-    # Nothing from the pool -> full target.
+    assert pipeline._external_target(20) == 0
+    assert pipeline._external_target(100) == 0
     assert pipeline._external_target(0) == 20
-
+    assert pipeline._external_target(8, target=30) == 22
 
 async def test_profiling_skips_candidates_already_attached_from_the_pool(
     pipeline, db_session, job, parsed, monkeypatch

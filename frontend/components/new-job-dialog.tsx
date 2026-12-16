@@ -25,12 +25,14 @@ export function NewJobDialog() {
   const [title, setTitle] = React.useState("");
   const [location, setLocation] = React.useState("");
   const [rawText, setRawText] = React.useState("");
+  const [targetCandidates, setTargetCandidates] = React.useState("20");
 
   React.useEffect(() => {
     if (!open) {
       setTitle("");
       setLocation("");
       setRawText("");
+      setTargetCandidates("20");
     }
   }, [open]);
 
@@ -46,7 +48,10 @@ export function NewJobDialog() {
   const canSubmit =
     title.trim().length > 0 &&
     location.trim().length > 0 &&
-    rawText.trim().length > 0;
+    rawText.trim().length > 0 &&
+    Number.isInteger(Number(targetCandidates)) &&
+    Number(targetCandidates) >= 1 &&
+    Number(targetCandidates) <= 100;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -71,6 +76,7 @@ export function NewJobDialog() {
                 title: title.trim(),
                 raw_text: rawText.trim(),
                 location_constraints: location.trim() || undefined,
+                target_candidates: Number(targetCandidates),
               });
             }
           }}
@@ -101,6 +107,19 @@ export function NewJobDialog() {
             <p className="text-xs text-muted">
               Candidates are filtered by country at minimum (e.g. Bangalore
               requires India).
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-ink-soft">Candidate target</label>
+            <Input
+              type="number"
+              min={1}
+              max={100}
+              value={targetCandidates}
+              onChange={(e) => setTargetCandidates(e.target.value)}
+            />
+            <p className="text-xs text-muted">
+              How many suitable candidates should Synergy Scout aim to find? (1–100)
             </p>
           </div>
           <div className="space-y-1.5">

@@ -55,6 +55,7 @@ async def create_job(payload: JobCreate, db: AsyncSession = Depends(get_db)) -> 
         title=payload.title,
         raw_text=payload.raw_text,
         location_constraints=payload.location_constraints,
+        target_candidates=payload.target_candidates,
         status="DRAFT",
     )
     try:

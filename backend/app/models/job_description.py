@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, DateTime, String, Text, func
+from sqlalchemy import JSON, DateTime, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.config import get_settings
@@ -27,6 +27,8 @@ class JobDescription(Base):
     # {category: [skills]} shape as ``parsed_skills``.
     inferred_skills: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=dict)
     location_constraints: Mapped[str | None] = mapped_column(String(255))
+    # Recruiter-selected number of qualified candidates to source for this job.
+    target_candidates: Mapped[int] = mapped_column(Integer, nullable=False, default=20, server_default="20")
     generated_xray_queries: Mapped[list[str] | None] = mapped_column(JSON, default=list)
     boolean_buckets: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=dict)
 
