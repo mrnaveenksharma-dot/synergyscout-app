@@ -55,6 +55,29 @@ interface RequestOptions {
   timeoutMs?: number;
 }
 
+/** An HTTP-level failure, carrying the status so callers can branch on it. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: string;
+  readonly setupRequired: boolean;
+  constructor(status: number, message: string, detail = "", setupRequired = false) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+    this.setupRequired = setupRequired;
+  }
+}
+export function isAuthError(err: unknown): err is ApiError {
+  return err instanceof ApiError && (err.status === 401 || err.status === 403);
+}
+type AuthErrorListener = (err: ApiError) => void;
+const authErrorListeners = new Set<AuthErrorListener>();
+export function onAuthError(listener: AuthErrorListener): () => void {
+  authErrorListeners.add(listener);
+  return () => authErrorListeners.delete(listener);
+}
+
 async function request<T>(
   path: string,
   options: RequestOptions = {},
@@ -71,9 +94,18 @@ async function request<T>(
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
+      credentials: "include",
     });
     if (!res.ok) {
-      throw new Error(`API ${method} ${path} failed with ${res.status}`);
+      let detail = "";
+      try {
+        const raw = await res.text();
+        const parsed = raw ? JSON.parse(raw) as { detail?: unknown } : {};
+        detail = typeof parsed.detail === "string" ? parsed.detail : raw;
+      } catch {}
+      const err = new ApiError(res.status, `API ${method} ${path} failed with ${res.status}`, detail, res.headers.get("X-Synergyscout-Setup-Required") === "1");
+      if (isAuthError(err)) for (const listener of authErrorListeners) listener(err);
+      throw err;
     }
     const text = await res.text();
     return (text ? JSON.parse(text) : undefined) as T;
@@ -94,6 +126,31 @@ async function withMockFallback<T>(
   // Never disguise a live API failure with fictional candidates or metrics.
   // Sample records are available only when the recruiter explicitly enables Demo mode.
   return request<T>(path, options);
+}
+
+// ---- Authentication ----
+export interface AuthStatus {
+  configured: boolean;
+  authenticated: boolean;
+  auth_disabled: boolean;
+  expires_at: string | null;
+  can_setup: boolean;
+  min_password_length: number;
+}
+export function fetchAuthStatus(): Promise<AuthStatus> {
+  return request<AuthStatus>("/auth/status", { method: "GET", timeoutMs: 5000 });
+}
+export function setupPassword(password: string): Promise<AuthStatus> {
+  return request<AuthStatus>("/auth/setup", { method: "POST", body: { password }, timeoutMs: 15000 });
+}
+export function login(password: string): Promise<AuthStatus & { token: string }> {
+  return request<AuthStatus & { token: string }>("/auth/login", { method: "POST", body: { password }, timeoutMs: 15000 });
+}
+export function logout(): Promise<void> {
+  return request<void>("/auth/logout", { method: "POST", timeoutMs: 5000 });
+}
+export function changePassword(currentPassword: string, newPassword: string): Promise<AuthStatus> {
+  return request<AuthStatus>("/auth/change-password", { method: "POST", body: { current_password: currentPassword, new_password: newPassword }, timeoutMs: 15000 });
 }
 
 // ---- Jobs ----
