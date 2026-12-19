@@ -146,7 +146,8 @@ export const useSettingsStore = create<SettingsState>()(
 );
 
 export function isDemoModeEnabled(): boolean {
-  return useSettingsStore.getState().demoMode;
+  // Production is always live-data-only. Demo fixtures remain available in local development.
+  return process.env.NODE_ENV !== "production" && useSettingsStore.getState().demoMode;
 }
 
 export function getApiBaseUrl(): string {
