@@ -131,7 +131,7 @@ export const useSettingsStore = create<SettingsState>()(
         const persisted = (persistedState ?? {}) as Partial<SettingsState>;
         const persistedUrl = persisted.apiBaseUrl?.trim();
         const isLocalhost =
-          !persistedUrl || /^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?(\\/|$)/i.test(persistedUrl);
+          !persistedUrl || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(persistedUrl);
         return {
           ...currentState,
           ...persisted,
