@@ -260,7 +260,12 @@ export default function SettingsPage() {
   const testConnection = async () => {
     setTestState("testing");
     try {
-      const res = await fetch(`${resolveApiUrl()}/health`, { signal: AbortSignal.timeout(6000) });
+      // The backend health endpoint is mounted at the server root, outside /api/v1.
+      const root = resolveApiUrl().replace(/\/api\/v\d+$/, "");
+      const res = await fetch(`${root}/health`, {
+        signal: AbortSignal.timeout(10000),
+        credentials: "include",
+      });
       setTestState(res.ok ? "ok" : "fail");
     } catch {
       setTestState("fail");
