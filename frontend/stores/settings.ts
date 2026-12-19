@@ -59,10 +59,9 @@ export interface AppSettings {
 }
 
 const DEFAULT_API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  (process.env.NODE_ENV === "production"
-    ? "https://synergyscout-api-2-gglw.onrender.com/api/v1"
-    : "http://localhost:8000/api/v1");
+  process.env.NODE_ENV === "production"
+    ? "/api/v1"
+    : process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
 
 const DEFAULT_SETTINGS: AppSettings = {
   apiBaseUrl: DEFAULT_API_BASE_URL,
@@ -136,9 +135,11 @@ export const useSettingsStore = create<SettingsState>()(
           ...currentState,
           ...persisted,
           apiBaseUrl:
-            process.env.NODE_ENV === "production" && isLocalhost
+            process.env.NODE_ENV === "production"
               ? DEFAULT_API_BASE_URL
-              : persistedUrl || DEFAULT_API_BASE_URL,
+              : isLocalhost
+                ? DEFAULT_API_BASE_URL
+                : persistedUrl,
         };
       },
     },
