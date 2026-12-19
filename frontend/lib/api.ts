@@ -91,16 +91,9 @@ async function withMockFallback<T>(
     await simulateDelay();
     return mock();
   }
-  try {
-    return await request<T>(path, options);
-  } catch (err) {
-    console.warn(
-      `[SynergyScout] API unreachable at ${resolveApiUrl()}, using demo data: ${path}`,
-      err,
-    );
-    await simulateDelay();
-    return mock();
-  }
+  // Never disguise a live API failure with fictional candidates or metrics.
+  // Sample records are available only when the recruiter explicitly enables Demo mode.
+  return request<T>(path, options);
 }
 
 // ---- Jobs ----
