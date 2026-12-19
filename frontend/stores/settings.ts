@@ -58,8 +58,14 @@ export interface AppSettings {
   services: ServiceToggles;
 }
 
+const DEFAULT_API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  (process.env.NODE_ENV === "production"
+    ? "https://synergyscout-api-2-gglw.onrender.com/api/v1"
+    : "http://localhost:8000/api/v1");
+
 const DEFAULT_SETTINGS: AppSettings = {
-  apiBaseUrl: "http://localhost:8000/api/v1",
+  apiBaseUrl: DEFAULT_API_BASE_URL,
   demoMode: false,
   openaiBaseUrl: "",
   openaiChatModel: "",
@@ -117,7 +123,25 @@ export const useSettingsStore = create<SettingsState>()(
         })),
       resetSettings: () => set({ ...DEFAULT_SETTINGS }),
     }),
-    { name: "synergyscout:settings" },
+    {
+      name: "synergyscout:settings",
+      // Older browser sessions persisted localhost and override new defaults.
+      // Replace that stale production value during Zustand rehydration.
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState ?? {}) as Partial<SettingsState>;
+        const persistedUrl = persisted.apiBaseUrl?.trim();
+        const isLocalhost =
+          !persistedUrl || /^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?(\\/|$)/i.test(persistedUrl);
+        return {
+          ...currentState,
+          ...persisted,
+          apiBaseUrl:
+            process.env.NODE_ENV === "production" && isLocalhost
+              ? DEFAULT_API_BASE_URL
+              : persistedUrl || DEFAULT_API_BASE_URL,
+        };
+      },
+    },
   ),
 );
 
