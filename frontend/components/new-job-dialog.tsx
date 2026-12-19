@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Sparkles } from "lucide-react";
-import { createJob } from "@/lib/api";
+import { ApiError, createJob } from "@/lib/api";
 import { useAppStore } from "@/stores/app";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -116,9 +116,12 @@ export function NewJobDialog() {
           </div>
 
           {mutation.isError && (
-            <p className="text-xs text-red-500">
-              Failed to create the job. Check the backend connection in
-              Settings — demo data is being used.
+            <p role="alert" className="text-xs text-red-500">
+              {mutation.error instanceof ApiError
+                ? `Job creation failed (HTTP ${mutation.error.status}): ${mutation.error.detail || mutation.error.message}`
+                : mutation.error instanceof Error
+                  ? `Job creation failed: ${mutation.error.message}`
+                  : "Job creation failed. Please check the backend connection and try again."}
             </p>
           )}
 
