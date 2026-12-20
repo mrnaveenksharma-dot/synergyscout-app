@@ -12,6 +12,7 @@ import {
 import { formatDate } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { JobCandidateCard } from "./candidate-card";
 import { StageGate, nextActionHint } from "./stage-gate";
 import type { JobTabProps } from "./types";
 
@@ -23,7 +24,7 @@ const toneMap: Record<string, "slate" | "emerald" | "amber" | "blue" | "red"> = 
   red: "red",
 };
 
-export function OverviewTab({ job, funnel, onRunSourcing, onSelectStage }: JobTabProps) {
+export function OverviewTab({ job, candidates, funnel, onRunSourcing, onSelectStage }: JobTabProps) {
   const [jdOpen, setJdOpen] = React.useState(false);
   const statusMeta = toneMap[job.status === "COMPLETE" ? "emerald" : job.status === "FAILED" ? "red" : "blue"];
 
@@ -94,6 +95,33 @@ export function OverviewTab({ job, funnel, onRunSourcing, onSelectStage }: JobTa
         <SummaryTile label="Outreach" value={outreach} sub={`${contacted} contacted`} accent="bg-amber-500" />
         <SummaryTile label="Interview+" value={interviewing} sub="interview → hired" accent="bg-emerald-500" />
       </div>
+
+      {/* Candidate results are visible immediately on the job overview. */}
+      {candidates.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Sourced candidates
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Top matches for this job, ranked by fit score.
+              </p>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => onSelectStage("SOURCED")}>
+              View all {candidates.length} candidates
+            </Button>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {[...candidates]
+              .sort((a, b) => b.fit_score - a.fit_score)
+              .slice(0, 6)
+              .map((candidate) => (
+                <JobCandidateCard key={candidate.id} candidate={candidate} />
+              ))}
+          </div>
+        </section>
+      )}
 
       {/* Next step */}
       <div className="flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-card dark:border-slate-800 dark:bg-slate-900">
