@@ -3,9 +3,9 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, Briefcase, Loader2, Plus } from "lucide-react";
-import { fetchJobs } from "@/lib/api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowUpRight, Briefcase, Loader2, Plus, Trash2 } from "lucide-react";
+import { deleteJob, fetchJobs } from "@/lib/api";
 import { useAppStore } from "@/stores/app";
 import { formatDate } from "@/lib/utils";
 import { JOB_STATUS_META, type Job } from "@/lib/types";
@@ -38,6 +38,21 @@ export default function JobsPage() {
   });
 
   const jobs = data?.items ?? [];
+  const queryClient = useQueryClient();
+  const deleteMutation = useMutation({
+    mutationFn: deleteJob,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+
+  const handleDelete = (job: Job) => {
+    const confirmed = window.confirm(
+      `Delete "${job.title}"? This removes the job and its pipeline history, but keeps candidate profiles in the shared Talent Pool.`,
+    );
+    if (confirmed) deleteMutation.mutate(job.id);
+  };
 
   return (
     <div className="mx-auto max-w-6xl px-6 py-8">
@@ -162,7 +177,22 @@ export default function JobsPage() {
                       {formatDate(job.created_at)}
                     </TableCell>
                     <TableCell className="px-2">
-                      <ArrowUpRight className="h-4 w-4 text-slate-300 transition-colors group-hover:text-brand dark:text-slate-600 dark:group-hover:text-brand-light" />
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          aria-label={`Delete ${job.title}`}
+                          title="Delete job"
+                          disabled={deleteMutation.isPending}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDelete(job);
+                          }}
+                          className="rounded-md p-2 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:hover:bg-red-500/10"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                        <ArrowUpRight className="h-4 w-4 text-slate-300 transition-colors group-hover:text-brand dark:text-slate-600 dark:group-hover:text-brand-light" />
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
