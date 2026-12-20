@@ -190,7 +190,7 @@ function withCounts(job: Job): Job {
 export function createJob(payload: CreateJobRequest): Promise<Job> {
   return withMockFallback(
     "/jobs",
-    { method: "POST", body: payload },
+    { method: "POST", body: payload, timeoutMs: 60000 },
     async () => {
       await simulateDelay(600);
       const job: Job = {
