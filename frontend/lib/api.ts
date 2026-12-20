@@ -166,6 +166,10 @@ export function fetchJobs(limit = 50, offset = 0): Promise<JobListResponse> {
   );
 }
 
+export function deleteJob(id: string): Promise<{ deleted: string; candidate_links_removed: number; candidate_profiles_preserved: boolean }> {
+  return request("/jobs/" + id, { method: "DELETE", timeoutMs: 30000 });
+}
+
 export function fetchJob(id: string): Promise<JobDetail> {
   return withMockFallback(
     `/jobs/${id}`,
