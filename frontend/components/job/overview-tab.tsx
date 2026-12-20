@@ -5,13 +5,16 @@ import {
   Calendar,
   ChevronDown,
   ChevronRight,
+  ExternalLink,
   MapPin,
   Play,
   Sparkles,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
+import { getLinkedInProfile, type JobCandidate } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { JobCandidateCard } from "./candidate-card";
 import { StageGate, nextActionHint } from "./stage-gate";
 import type { JobTabProps } from "./types";
@@ -26,6 +29,8 @@ const toneMap: Record<string, "slate" | "emerald" | "amber" | "blue" | "red"> = 
 
 export function OverviewTab({ job, candidates, funnel, onRunSourcing, onSelectStage }: JobTabProps) {
   const [jdOpen, setJdOpen] = React.useState(false);
+  const [selectedCandidate, setSelectedCandidate] = React.useState<JobCandidate | null>(null);
+  const linkedInProfile = getLinkedInProfile(selectedCandidate?.raw_data ?? null);
   const statusMeta = toneMap[job.status === "COMPLETE" ? "emerald" : job.status === "FAILED" ? "red" : "blue"];
 
   const sourced = funnel.stages.SOURCED;
@@ -133,7 +138,7 @@ export function OverviewTab({ job, candidates, funnel, onRunSourcing, onSelectSt
               .sort((a, b) => b.fit_score - a.fit_score)
               .slice(0, 6)
               .map((candidate) => (
-                <JobCandidateCard key={candidate.id} candidate={candidate} />
+                <JobCandidateCard key={candidate.id} candidate={candidate} onOpen={setSelectedCandidate} />
               ))}
           </div>
         </section>
@@ -153,6 +158,32 @@ export function OverviewTab({ job, candidates, funnel, onRunSourcing, onSelectSt
           </p>
         </div>
       </div>
+
+      <Dialog open={!!selectedCandidate} onOpenChange={(open) => { if (!open) setSelectedCandidate(null); }}>
+        <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+          {selectedCandidate && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{selectedCandidate.full_name}</DialogTitle>
+                <DialogDescription>{selectedCandidate.headline || "Candidate profile"}{selectedCandidate.current_company ? " · " + selectedCandidate.current_company : ""}{selectedCandidate.location ? " · " + selectedCandidate.location : ""}</DialogDescription>
+              </DialogHeader>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={selectedCandidate.fit_score >= 80 ? "emerald" : selectedCandidate.fit_score >= 60 ? "amber" : "slate"}>{selectedCandidate.fit_score}% fit</Badge>
+                {selectedCandidate.linkedin_url && <a href={selectedCandidate.linkedin_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline">LinkedIn <ExternalLink className="h-3 w-3" /></a>}
+                {selectedCandidate.github_url && <a href={selectedCandidate.github_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:underline">GitHub <ExternalLink className="h-3 w-3" /></a>}
+                {selectedCandidate.portfolio_url && <a href={selectedCandidate.portfolio_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:underline">Portfolio <ExternalLink className="h-3 w-3" /></a>}
+              </div>
+              {selectedCandidate.ai_summary && <section className="space-y-1"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Profile summary</h3><p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">{selectedCandidate.ai_summary}</p></section>}
+              {selectedCandidate.fit_rationale && <section className="space-y-1 rounded-lg bg-emerald-50 p-3 dark:bg-emerald-500/10"><h3 className="text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">Why this candidate matches</h3><p className="text-sm leading-relaxed text-emerald-900 dark:text-emerald-200">{selectedCandidate.fit_rationale}</p></section>}
+              {linkedInProfile?.about && <section className="space-y-1"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">About</h3><p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700 dark:text-slate-300">{linkedInProfile.about}</p></section>}
+              {linkedInProfile?.skills?.length ? <section className="space-y-2"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Skills</h3><div className="flex flex-wrap gap-1.5">{linkedInProfile.skills.map((skill) => <span key={skill} className="rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">{skill}</span>)}</div></section> : null}
+              {linkedInProfile?.experience?.length ? <section className="space-y-2"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Experience</h3><div className="space-y-3">{linkedInProfile.experience.map((item, index) => <div key={item.role + item.company + index} className="border-l-2 border-slate-200 pl-3 dark:border-slate-700"><p className="text-sm font-medium text-slate-900 dark:text-slate-100">{item.role}</p><p className="text-xs text-slate-500">{item.company}{item.period ? " · " + item.period : ""}</p>{item.description && <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-slate-600 dark:text-slate-400">{item.description}</p>}</div>)}</div></section> : null}
+              {linkedInProfile?.education?.length ? <section className="space-y-2"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Education</h3>{linkedInProfile.education.map((item, index) => <div key={item.school + index}><p className="text-sm font-medium text-slate-900 dark:text-slate-100">{item.school}</p><p className="text-xs text-slate-500">{item.degree}{item.period ? " · " + item.period : ""}</p></div>)}</section> : null}
+              {!linkedInProfile && !selectedCandidate.ai_summary && !selectedCandidate.fit_rationale && <p className="text-sm text-slate-500">Additional profile information has not been captured for this candidate yet.</p>}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Job description */}
       <div>
