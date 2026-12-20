@@ -85,6 +85,22 @@ export function OverviewTab({ job, candidates, funnel, onRunSourcing, onSelectSt
         )}
       </div>
 
+      {job.status === "DRAFT" && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-500/30 dark:bg-amber-500/10">
+          <p className="text-sm font-semibold text-amber-900 dark:text-amber-300">
+            This job is saved as a draft
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-amber-800 dark:text-amber-200/80">
+            Synergy Scout could not fully interpret the job description when it was created.
+            You can still start sourcing; the sourcing pipeline will try parsing it again.
+          </p>
+          <Button size="sm" className="mt-3" onClick={onRunSourcing}>
+            <Play className="h-3.5 w-3.5" />
+            Retry parsing &amp; start sourcing
+          </Button>
+        </div>
+      )}
+
       {/* Stage gate */}
       <StageGate funnel={funnel} onSelectStage={onSelectStage} />
 
