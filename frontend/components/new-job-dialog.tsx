@@ -57,8 +57,7 @@ export function NewJobDialog() {
             Create a sourcing job
           </DialogTitle>
           <DialogDescription>
-            Paste a job description. Synergy Scout parses it, generates X-Ray
-            queries, sources profiles and verifies contact details.
+            Add the role details and job description. Next, review the skills Synergy Scout extracts, then start sourcing when you're ready.
           </DialogDescription>
         </DialogHeader>
 
@@ -145,7 +144,7 @@ export function NewJobDialog() {
               ) : (
                 <>
                   <Sparkles className="h-4 w-4" />
-                  Create &amp; start sourcing
+                  Create job &amp; review
                 </>
               )}
             </Button>
