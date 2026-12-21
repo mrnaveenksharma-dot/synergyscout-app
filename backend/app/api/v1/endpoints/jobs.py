@@ -157,6 +157,7 @@ async def delete_job(job_id: str, db: AsyncSession = Depends(get_db)) -> dict:
     await db.execute(delete(JobCandidate).where(JobCandidate.job_id == job_id))
     await db.delete(job)
     await db.commit()
+    logger.info("Deleted job %s; removed %d job-candidate links; shared candidate profiles preserved", job_id, removed_links)
     return {"deleted": job_id, "candidate_links_removed": removed_links, "candidate_profiles_preserved": True}
 
 
