@@ -42,8 +42,8 @@ from app.services import (
 )
 from app.services.fetcher import open_shared_crawler, route_and_fetch_profile
 from app.services.linkedin_profile import parse_profile_via_llm
-from app.services.outreach_priority import compute_outreach_priority
 from app.services.location import matches_location
+from app.services.outreach_priority import compute_outreach_priority
 from app.services.providers import people_search
 
 logger = logging.getLogger(__name__)
@@ -250,18 +250,21 @@ class Pipeline:
             job.status = "SOURCING"
             await self._set_progress(job, 15)
 
-            # 2a. Internal pool first (4.1). Attach candidates already found and
-            # profiled for free before spending anything on external discovery,
-            # and lower the external target by what the pool supplied — but never
-            # below the floor, so the pool keeps growing.
+            # 2a. Search the accumulated candidate database first. The recruiter
+            # target is the total desired number of qualified candidates. If the
+            # pool meets it, external discovery is not called at all.
+            target = job.target_candidates or settings.linkedin_min_target
             pooled_keys, internal_count = await self._source_internal_pool(job, parsed)
-            external_target = self._external_target(internal_count)
+            external_target = self._external_target(internal_count, target=target)
 
-            # 2b. FREE PASS (#27/#28). Discover using only the free no-key search
-            # engine and free sources — no paid SERP, no people-data providers.
-            urls = await self._discover_candidates(
-                parsed, min_target=external_target, paid=False
-            )
+            # 2b. Free external discovery is only for the remaining shortfall.
+            # Do not call discovery with zero: providers may treat zero as unset.
+            urls: list[dict[str, Any]] = []
+            seen_skipped = 0
+            if external_target > 0:
+                urls = await self._discover_candidates(
+                    parsed, min_target=external_target, paid=False
+                )
 
             # 2c. Seen-URL ledger (4.10a). Drop anyone a previous run of THIS job
             # already discovered, so a re-run pays one index lookup per repeat
@@ -286,13 +289,13 @@ class Pipeline:
             # already count toward the target, so a run that recycled enough good
             # people never escalates.
             good_enough = internal_count + cleared
-            if good_enough < settings.linkedin_min_target:
-                shortfall = settings.linkedin_min_target - good_enough
+            if good_enough < target:
+                shortfall = target - good_enough
                 logger.info(
                     "escalation: free pass produced %d of %d good candidates "
                     "(pool=%d, free=%d) — escalating to paid for the shortfall of %d",
                     good_enough,
-                    settings.linkedin_min_target,
+                    target,
                     internal_count,
                     cleared,
                     shortfall,
@@ -319,7 +322,7 @@ class Pipeline:
             await run_records.finalize_run(
                 self.session,
                 run,
-                target=settings.linkedin_min_target,
+                target=target,
                 internal_pool_hits=internal_count,
                 urls_seen=len(urls) + seen_skipped,
                 queries_issued=len(parsed.xray_queries or []),
@@ -422,7 +425,7 @@ class Pipeline:
             .where(CandidateProfile.embedding_is_semantic.is_(True))
             .where(CandidateProfile.id.not_in(already_linked))
             .order_by(CandidateProfile.embedding.cosine_distance(jd_embedding))
-            .limit(settings.internal_pool_max)
+            .limit(min(settings.internal_pool_max, job.target_candidates or settings.linkedin_min_target))
         )
         candidates = (await self.session.execute(stmt)).scalars().all()
 
@@ -465,19 +468,10 @@ class Pipeline:
         await self.session.flush()
         return attached, len(attached)
 
-    def _external_target(self, internal_count: int) -> int:
-        """How many LinkedIn candidates external discovery should still aim for.
-
-        ``linkedin_min_target`` is the target for the *job*, not for the SERP: a
-        run that already has 12 good people from the pool needs the external
-        providers to find 8 more, not 20. But a floor
-        (``internal_pool_external_floor`` of the base target) is always kept, so a
-        mature pool can never drive fresh discovery to zero and stall the pool's
-        own growth.
-        """
-        base = settings.linkedin_min_target
-        floor = int(base * settings.internal_pool_external_floor)
-        return max(base - internal_count, floor)
+    def _external_target(self, internal_count: int, *, target: int | None = None) -> int:
+        """Return only the remaining shortfall; zero means no external search."""
+        desired = settings.linkedin_min_target if target is None else target
+        return max(desired - internal_count, 0)
 
     async def _discover_candidates(
         self,

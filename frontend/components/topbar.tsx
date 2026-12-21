@@ -34,13 +34,13 @@ export function Topbar() {
   const activeRuns = jobs.filter((j) => ACTIVE.includes(j.status));
 
   return (
-    <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-4 border-b border-line bg-surface/90 px-6 backdrop-blur-md">
-      <h1 className="font-serif text-[17px] font-medium tracking-tight text-ink">{pageTitle(pathname)}</h1>
+    <header className="sticky top-0 z-40 flex h-[76px] shrink-0 items-center gap-4 border-b border-line bg-surface/95 px-5 backdrop-blur-xl md:px-8">
+      <h1 className="text-[15px] font-semibold tracking-tight text-ink">{pageTitle(pathname)}</h1>
 
       <button
         type="button"
         onClick={() => setCommandPaletteOpen(true)}
-        className="group ml-4 hidden h-9 w-full max-w-md items-center gap-2.5 rounded-[10px] border border-line bg-paper px-3 text-sm text-ink-3 transition-colors hover:border-ink-4/60 hover:bg-white hover:text-ink-2 md:flex"
+        className="group ml-4 hidden h-9 w-full max-w-md items-center gap-2.5 rounded-xl border border-line bg-canvas px-3 text-sm text-ink-3 transition-colors hover:border-ink-4/60 hover:bg-white hover:text-ink-2 md:flex"
       >
         <Search className="h-4 w-4" />
         <span className="flex-1 text-left">Search jobs, candidates…</span>
@@ -53,7 +53,7 @@ export function Topbar() {
         <button
           type="button"
           onClick={() => setNewJobDialogOpen(true)}
-          className="flex h-9 items-center gap-1.5 rounded-[10px] bg-accent px-3.5 text-[12.5px] font-semibold text-white shadow-sm transition-all duration-150 hover:bg-accent-2 hover:shadow-md active:scale-[0.98]"
+          className="flex h-10 items-center gap-2 rounded-xl bg-accent px-3.5 text-[12.5px] font-semibold text-white shadow-sm transition-all duration-150 hover:bg-accent-2 hover:shadow-md active:scale-[0.98]"
         >
           <Plus className="h-4 w-4" />
           <span className="hidden sm:block">New Job</span>
@@ -61,7 +61,7 @@ export function Topbar() {
 
         <button
           type="button"
-          className="relative flex h-9 w-9 items-center justify-center rounded-[10px] text-ink-3 transition-colors hover:bg-canvas hover:text-ink"
+          className="relative flex h-10 w-10 items-center justify-center rounded-xl text-ink-3 transition-colors hover:bg-canvas hover:text-ink"
         >
           <Bell className="h-[18px] w-[18px]" />
           {activeRuns.length > 0 && (
@@ -71,7 +71,7 @@ export function Topbar() {
 
         <ThemeToggle />
 
-        <div className="ml-1 flex h-8 w-8 items-center justify-center rounded-full bg-accent-soft text-[12px] font-semibold text-accent">
+        <div className="ml-1 flex h-8 w-8 items-center justify-center rounded-xl bg-accent-soft text-[12px] font-bold text-accent">
           {demoMode ? "D" : "S"}
         </div>
       </div>

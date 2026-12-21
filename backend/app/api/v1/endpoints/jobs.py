@@ -55,6 +55,7 @@ async def create_job(payload: JobCreate, db: AsyncSession = Depends(get_db)) -> 
         title=payload.title,
         raw_text=payload.raw_text,
         location_constraints=payload.location_constraints,
+        target_candidates=payload.target_candidates,
         status="DRAFT",
     )
     try:
@@ -141,40 +142,23 @@ async def update_job_skills(
 
 @router.delete("/{job_id}")
 async def delete_job(job_id: str, db: AsyncSession = Depends(get_db)) -> dict:
-    """Delete a job, its candidate links, and any candidates orphaned by it."""
+    """Delete a job and its job-specific pipeline links, preserving shared profiles."""
     job = await db.get(JobDescription, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
 
     link_result = await db.execute(
-        select(JobCandidate.candidate_id).where(JobCandidate.job_id == job_id)
+        select(func.count()).select_from(JobCandidate).where(JobCandidate.job_id == job_id)
     )
-    linked_candidate_ids = set(link_result.scalars().all())
+    removed_links = int(link_result.scalar_one() or 0)
 
+    # Candidate profiles belong to the shared Talent Pool, not to an individual
+    # job. Removing a job must never erase those reusable profiles.
     await db.execute(delete(JobCandidate).where(JobCandidate.job_id == job_id))
     await db.delete(job)
-    await db.flush()
-
-    if linked_candidate_ids:
-        still_linked = set(
-            (
-                await db.execute(
-                    select(JobCandidate.candidate_id).where(
-                        JobCandidate.candidate_id.in_(linked_candidate_ids)
-                    )
-                )
-            ).scalars().all()
-        )
-        orphaned_ids = linked_candidate_ids - still_linked
-        if orphaned_ids:
-            await db.execute(
-                delete(CandidateProfile).where(
-                    CandidateProfile.id.in_(orphaned_ids)
-                )
-            )
-
     await db.commit()
-    return {"deleted": job_id, "candidates_removed": len(linked_candidate_ids)}
+    logger.info("Deleted job %s; removed %d job-candidate links; shared candidate profiles preserved", job_id, removed_links)
+    return {"deleted": job_id, "candidate_links_removed": removed_links, "candidate_profiles_preserved": True}
 
 
 def _candidate_link_dict(profile: CandidateProfile, link: JobCandidate) -> dict:

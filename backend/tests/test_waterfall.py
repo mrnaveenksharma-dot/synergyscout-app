@@ -6,6 +6,14 @@ from app.services import waterfall
 from app.services.waterfall import WaterfallEnricher
 
 
+@pytest.fixture(autouse=True)
+def _enable_contact_discovery_for_waterfall_tests(monkeypatch):
+    """Exercise the waterfall while production's contact lookup stays opt-in."""
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "contact_discovery_enabled", True)
+
+
 @pytest.mark.asyncio
 async def test_regex_step_short_circuits(respx_mock):
     """Regex-mined email should resolve without hitting GitHub/Hunter."""

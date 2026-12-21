@@ -71,7 +71,7 @@ const DEMO_MODE_DEFAULT =
   process.env.NEXT_PUBLIC_DEMO_MODE === "1";
 
 const DEFAULT_SETTINGS: AppSettings = {
-  apiBaseUrl: "http://localhost:8000/api/v1",
+  apiBaseUrl: process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1",
   demoMode: DEMO_MODE_DEFAULT,
   openaiBaseUrl: "",
   openaiChatModel: "",
